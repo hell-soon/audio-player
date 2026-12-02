@@ -94,7 +94,7 @@ export default defineEventHandler(async (event): Promise<Track[]> => {
   let seedId: string | null = yandexTrackId(seed)
   const resolveSeed = async () => {
     if (seedId || !seed) return seedId
-    const m = await findYandexMatch(event, { title: seed.title, artists: seed.artists, durationMs: seed.durationMs }).catch(() => null)
+    const m = await findYandexMatch(event, seed).catch(() => null)
     return (seedId = m ? m.split(':')[0]! : null)
   }
 

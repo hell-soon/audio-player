@@ -225,6 +225,7 @@ function yandexSrc(t: Track) {
   if (t.source === 'yandex') return `/api/yandex/stream/${encodeURIComponent(t.sourceId)}?quality=${q}`
   // Трек Spotify → ищем этот же трек в Яндексе и сразу получаем поток (один запрос, без await в клике).
   const params = new URLSearchParams({ title: t.title, artists: t.artists.join('|'), durationMs: String(t.durationMs), quality: q })
+  if (t.album) params.set('album', t.album)
   return `/api/yandex/match-stream?${params}`
 }
 

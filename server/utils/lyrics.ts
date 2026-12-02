@@ -94,7 +94,7 @@ export async function findLyrics(event: H3Event, t: Track): Promise<Lyrics | nul
     try {
       const yid = t.source === 'yandex'
         ? t.sourceId
-        : await findYandexMatch(event, { title: t.title, artists: t.artists, durationMs: t.durationMs })
+        : await findYandexMatch(event, t)
       if (yid) {
         const y = await yandexLyrics(event, yid)
         if (y?.synced) return y

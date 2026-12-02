@@ -10,13 +10,14 @@ import { parseYandexQuality, yandexStreamUrl } from '~~/server/utils/yandex'
  * Один URL для <audio src> — клиенту не нужно ждать ответа перед play() (важно для iOS).
  */
 export default withExplainedErrors('match-stream', async (event) => {
-  const { title, artists, durationMs } = getQuery(event)
+  const { title, artists, durationMs, album } = getQuery(event)
   if (!title) throw createError({ statusCode: 400, message: 'title обязателен' })
 
   const id = await findYandexMatch(event, {
     title: String(title),
     artists: String(artists ?? '').split('|').filter(Boolean),
     durationMs: Number(durationMs) || 0,
+    album: typeof album === 'string' ? album : undefined,
   })
   if (!id) throw createError({ statusCode: 404, message: 'Трек не найден в Яндекс Музыке' })
 

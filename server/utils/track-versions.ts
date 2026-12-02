@@ -110,7 +110,7 @@ export async function findTrackVersions(event: H3Event, track: Track): Promise<T
   // Авторы этой песни: у Spotify — через совпадение в Яндексе
   const ownId = track.source === 'yandex'
     ? track.sourceId.split(':')[0]!
-    : (await findYandexMatch(event, { title: track.title, artists: track.artists, durationMs: track.durationMs }).catch(() => null))?.split(':')[0]
+    : (await findYandexMatch(event, track).catch(() => null))?.split(':')[0]
   const writers = ownId ? await writersOf(event, ownId) : []
   const authorSings = writers.length > 0 && track.artists.some(a => isAuthor(a, writers))
 

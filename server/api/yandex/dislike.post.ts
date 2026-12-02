@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   if (!acc) return { ok: true, synced: false }
   const yid = track.source === 'yandex'
     ? track.sourceId
-    : await findYandexMatch(event, { title: track.title, artists: track.artists, durationMs: track.durationMs })
+    : await findYandexMatch(event, track)
   if (!yid) return { ok: true, synced: false }
   await ymPostForm(event, `/users/${acc.providerUserId}/dislikes/tracks/${undo ? 'remove' : 'add-multiple'}`, { 'track-ids': yid })
   // Подборки собраны с учётом старых предпочтений — пересоберём

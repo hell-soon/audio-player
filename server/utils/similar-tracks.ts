@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { recordingText, selectRecording } from './recording-match'
 
 /**
  * Similar-источник на базе Last.fm: по исполнителю (или нескольким) отдаёт воспроизводимые треки
@@ -14,21 +15,20 @@ const SIMILAR_ARTISTS = 8
 const TOP_TRACKS_PER_ARTIST = 5
 
 function similarTracksKey(artist: string) {
-  return `lastfm:similar-tracks:${normalize(artist)}`
+  return `lastfm:similar-tracks:${recordingText(artist)}`
 }
 
 async function resolveInSpotify(event: H3Event, artist: string, title: string): Promise<Track | null> {
-  const wantTitle = normalize(title)
-  const wantArtist = normalize(artist)
+  const wantTitle = recordingText(title)
+  const wantArtist = recordingText(artist)
   const q = `track:${wantTitle} artist:${wantArtist}`
   const { tracks } = await spotifySearch(event, q).catch(() => ({ tracks: [] as Track[] }))
-  const sameArtist = (x: Track) => x.artists.some(a => normalize(a) === wantArtist)
-  return tracks.find(x => normalize(x.title) === wantTitle && sameArtist(x)) ?? tracks.find(sameArtist) ?? null
+  return selectRecording({ title, artists: [artist] }, tracks)?.track ?? null
 }
 
 /** Похожие (другие) исполнители → их топ-треки у Last.fm → резолв в Spotify. Кэш по исполнителю. */
-export function similarTracksFor(event: H3Event, artist: string): Promise<Track[]> {
-  return cached(similarTracksKey(artist), TTL, async () => {
+export async function similarTracksFor(event: H3Event, artist: string): Promise<Track[]> {
+  return cached(`u:${await requireUserId(event)}:${similarTracksKey(artist)}`, TTL, async () => {
     const similar = await lastfmSimilarArtists(event, artist, SIMILAR_ARTISTS).catch(() => [] as string[])
     if (!similar.length) return []
 

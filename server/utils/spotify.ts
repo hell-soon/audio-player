@@ -333,11 +333,9 @@ export async function spotifyPlayerState(event: H3Event): Promise<(DeviceState &
 /** Ищет трек в Spotify (для треков Яндекса, отправляемых на устройство Spotify). */
 export async function findSpotifyMatch(event: H3Event, t: Track): Promise<string | null> {
   if (t.source === 'spotify') return t.sourceId
-  const q = `track:${normalize(t.title)} artist:${t.artists[0] ?? ''}`
+  const q = `track:${recordingText(t.title)} artist:${t.artists[0] ?? ''}`
   const { tracks } = await spotifySearch(event, q).catch(() => ({ tracks: [] as Track[] }))
-  const want = normalize(t.title)
-  const hit = tracks.find(x => normalize(x.title) === want && Math.abs(x.durationMs - t.durationMs) < 5000) ?? tracks.find(x => normalize(x.title) === want)
-  return hit?.sourceId ?? null
+  return selectRecording(t, tracks)?.track.sourceId ?? null
 }
 
 /** Команда устройству Spotify Connect через Web API. */
