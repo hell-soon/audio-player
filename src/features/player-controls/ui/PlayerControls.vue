@@ -15,7 +15,7 @@ const repeatLabel = computed(() => ({ off: 'Повтор выключен', all:
       <Shuffle />
     </UiIconButton>
     <UiIconButton v-if="!compact" label="Предыдущий" shortcut="shift+left" :size="size" class="controls__skip is-back" @click="p.previous()">
-      <SkipBack fill="currentColor" />
+      <SkipBack />
     </UiIconButton>
     <UiIconButton
       :label="p.isPlaying.value ? 'Пауза' : 'Играть'"
@@ -28,14 +28,16 @@ const repeatLabel = computed(() => ({ off: 'Повтор выключен', all:
       <!-- Значки сменяют друг друга с поворотом и масштабом (в одной ячейке — без скачка) -->
       <span class="controls__swap">
         <Transition name="icon-swap">
-          <UiSpinner v-if="p.buffering.value && !p.isPlaying.value" key="spin" />
+          <span v-if="p.buffering.value && !p.isPlaying.value" key="spin" class="controls__loading">
+            <UiSpinner />
+          </span>
           <Pause v-else-if="p.isPlaying.value" key="pause" fill="currentColor" />
           <Play v-else key="play" fill="currentColor" class="controls__play-icon" />
         </Transition>
       </span>
     </UiIconButton>
     <UiIconButton label="Следующий" shortcut="shift+right" :size="size" class="controls__skip" @click="p.next()">
-      <SkipForward fill="currentColor" />
+      <SkipForward />
     </UiIconButton>
     <UiIconButton v-if="!compact" :label="repeatLabel" shortcut="r" :active="p.repeat.value !== 'off'" size="sm" @click="p.cycleRepeat()">
       <Repeat1 v-if="p.repeat.value === 'one'" />
@@ -63,6 +65,7 @@ const repeatLabel = computed(() => ({ off: 'Повтор выключен', all:
   // На всю кнопку: размер значка у UiIconButton задан в процентах от родителя
   &__swap {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     height: 100%;
@@ -70,6 +73,13 @@ const repeatLabel = computed(() => ({ off: 'Повтор выключен', all:
     > * {
       grid-area: 1 / 1;
     }
+  }
+
+  &__loading {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
   }
 
   // Нажатие «вперёд/назад» — значок коротко сдвигается в сторону перехода

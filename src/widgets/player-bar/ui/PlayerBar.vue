@@ -126,32 +126,33 @@ const engineLabel = computed(() => {
     />
     <span v-if="scrubPct !== null" class="player__scrub-time" :style="{ left: `clamp(28px, ${scrubPct}%, calc(100% - 28px))` }">{{ scrubTime }}</span>
 
-    <!-- Обложка открывает карточку песни; на телефоне — вся левая часть. Название и исполнители — ссылки (на компьютере). -->
-    <div
-      class="player__track"
-      :class="{ 'is-settling': settling }"
-      :style="dragX ? { transform: `translateX(${dragX}px)`, opacity: String(1 - Math.min(Math.abs(dragX) / 240, 0.5)) } : undefined"
-      @click="onTrackAreaClick"
-      @touchstart.passive="onTouchStart"
-      @touchmove.passive="onTouchMove"
-      @touchend="onTouchEnd"
-      @touchcancel="onTouchEnd"
-    >
-      <button type="button" class="player__cover-btn" aria-label="Открыть «Сейчас играет»" @click.stop="view.show()">
-        <UiCover :src="p.current.value.coverUrl" :size="48" :fade="false" class="player__cover" :style="{ viewTransitionName: view.open.value ? 'none' : 'np-cover' }" />
-      </button>
-      <span class="player__meta">
-        <!-- Смена трека: название «перелистывается» в сторону движения по очереди -->
-        <UiSwap :swap-key="p.current.value.uid" :dir="trackDir">
-          <TrackTitleLink :track="p.current.value" class="player__title" />
-          <ArtistLinks :track="p.current.value" class="player__artists" />
-        </UiSwap>
-        <span v-if="waveMessage" class="player__wave" :class="{ 'is-error': p.waveError.value }" :role="p.waveError.value ? 'alert' : 'status'">{{ waveMessage }}</span>
-        <span v-else-if="p.error.value" class="player__error" role="alert">{{ p.error.value }}</span>
-      </span>
+    <div class="player__details">
+      <!-- Обложка открывает карточку песни; на телефоне — вся левая часть. Название и исполнители — ссылки (на компьютере). -->
+      <div
+        class="player__track"
+        :class="{ 'is-settling': settling }"
+        :style="dragX ? { transform: `translateX(${dragX}px)`, opacity: String(1 - Math.min(Math.abs(dragX) / 240, 0.5)) } : undefined"
+        @click="onTrackAreaClick"
+        @touchstart.passive="onTouchStart"
+        @touchmove.passive="onTouchMove"
+        @touchend="onTouchEnd"
+        @touchcancel="onTouchEnd"
+      >
+        <button type="button" class="player__cover-btn" aria-label="Открыть «Сейчас играет»" @click.stop="view.show()">
+          <UiCover :src="p.current.value.coverUrl" :size="48" :fade="false" class="player__cover" :style="{ viewTransitionName: view.open.value ? 'none' : 'np-cover' }" />
+        </button>
+        <span class="player__meta">
+          <!-- Смена трека: название «перелистывается» в сторону движения по очереди -->
+          <UiSwap :swap-key="p.current.value.uid" :dir="trackDir">
+            <TrackTitleLink :track="p.current.value" class="player__title" />
+            <ArtistLinks :track="p.current.value" class="player__artists" />
+          </UiSwap>
+          <span v-if="waveMessage" class="player__wave" :class="{ 'is-error': p.waveError.value }" :role="p.waveError.value ? 'alert' : 'status'">{{ waveMessage }}</span>
+          <span v-else-if="p.error.value" class="player__error" role="alert">{{ p.error.value }}</span>
+        </span>
+      </div>
+      <LikeButton :track="p.current.value" class="player__like" shortcut="l" />
     </div>
-
-    <LikeButton :track="p.current.value" class="player__like" shortcut="l" />
 
     <div class="player__center">
       <PlayerControls class="player__controls" />
@@ -166,7 +167,7 @@ const engineLabel = computed(() => {
 
     <div class="player__side">
       <span class="player__engine">{{ engineLabel }}</span>
-      <VolumeControl />
+      <VolumeControl class="player__volume" />
       <DevicePicker />
       <UiIconButton
         v-if="pipSupported"
@@ -200,7 +201,10 @@ const engineLabel = computed(() => {
   @include solid-without-blur;
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(320px, 1.6fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 1.4fr) minmax(0, 1fr);
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
   align-items: center;
   gap: var(--space-3);
   height: var(--player-height);
@@ -301,6 +305,13 @@ const engineLabel = computed(() => {
     pointer-events: none;
   }
 
+  &__details {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
   &__track {
     display: flex;
     align-items: center;
@@ -391,6 +402,7 @@ const engineLabel = computed(() => {
 
   &__center {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 2px;
   }
@@ -416,10 +428,15 @@ const engineLabel = computed(() => {
     min-width: 0;
   }
 
+  &__volume {
+    --volume-slider-width: clamp(40px, 7vw, 100px);
+    min-width: 0;
+  }
+
   &__engine {
     @include truncate;
 
-    color: var(--c-text-subtle);
+    color: var(--c-text-muted);
     font-size: var(--fs-xs);
 
     @include down(xl) {
@@ -434,6 +451,10 @@ const engineLabel = computed(() => {
     &__center,
     &__side {
       display: none;
+    }
+
+    &__track {
+      flex: 1;
     }
 
     &__title {
