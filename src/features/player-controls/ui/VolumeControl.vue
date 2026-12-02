@@ -30,7 +30,8 @@ const icon = computed(() => (p.muted.value || p.volume.value === 0 ? VolumeX : p
   gap: var(--space-1);
 
   &__slider {
-    width: 100px;
+    width: var(--volume-slider-width, 100px);
+    min-width: 0;
   }
 }
 </style>
