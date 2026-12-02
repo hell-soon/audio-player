@@ -149,7 +149,7 @@ export async function mirrorLike(event: H3Event, userId: string, t: Track): Prom
   if (!await getAccount(userId, other)) throw createError({ statusCode: 409, message: `${other === 'spotify' ? 'Spotify' : 'Яндекс Музыка'} не подключён` })
   const id = other === 'spotify'
     ? await findSpotifyMatch(event, t)
-    : await findYandexMatch(event, { title: t.title, artists: t.artists, durationMs: t.durationMs })
+    : await findYandexMatch(event, t)
   if (!id) return { found: false, service }
   await syncLikeToService(event, userId, { ...t, source: other, sourceId: id, uid: `${other}:${id}` }, true)
   await useDb().insert(schema.likeMirrors).values({

@@ -101,7 +101,7 @@ export async function exportPlaylist(event: H3Event, userId: string, playlistId:
     try {
       return to === 'spotify'
         ? await findSpotifyMatch(event, t)
-        : await findYandexMatch(event, { title: t.title, artists: t.artists, durationMs: t.durationMs })
+        : await findYandexMatch(event, t)
     }
     catch {
       return null

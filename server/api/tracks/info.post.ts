@@ -29,7 +29,7 @@ export default defineEventHandler(async (event): Promise<TrackDetails> => {
     // Где ещё есть: в другом подключённом сервисе
     (async () => {
       if (track.source === 'yandex' && conn.spotify) return (await findSpotifyMatch(event, track).catch(() => null)) ? 'spotify' as const : undefined
-      if (track.source === 'spotify' && conn.yandex) return (await findYandexMatch(event, { title: track.title, artists: track.artists, durationMs: track.durationMs }).catch(() => null)) ? 'yandex' as const : undefined
+      if (track.source === 'spotify' && conn.yandex) return (await findYandexMatch(event, track).catch(() => null)) ? 'yandex' as const : undefined
       return undefined
     })(),
     conn.yandex ? artistAbout(event, userId, track).catch(() => undefined) : Promise.resolve(undefined),
