@@ -19,6 +19,7 @@ export function createYandexEngine(cb: EngineCallbacks) {
   let preloadedSrc: string | null = null
   let preparing: HTMLAudioElement | null = null
   let fadeTimer: ReturnType<typeof setInterval> | undefined
+  let fade: { from: HTMLAudioElement, to: HTMLAudioElement, start: number, ms: number } | null = null
   let nearEndFired = false
   let primed = false
   // Визуализатор: спектр звука (см. analyser.ts — там же, почему это безопасно для звука)
@@ -57,7 +58,14 @@ export function createYandexEngine(cb: EngineCallbacks) {
     a.addEventListener('durationchange', time)
     a.addEventListener('playing', () => {
       analyser.playing(a)
-      if (!isCur()) return
+      if (!isCur()) {
+        // Safari мог сам запустить неактивный элемент — два трека одновременно. Тихий прогрев и уходящий в кроссфейде не трогаем.
+        if (a !== fade?.from && a.getAttribute('src') !== silent) {
+          guardLog('заиграл неактивный элемент — пауза', a)
+          a.pause()
+        }
+        return
+      }
       cb.onBuffering(false)
       cb.onPlaying(true)
     })
@@ -125,26 +133,70 @@ export function createYandexEngine(cb: EngineCallbacks) {
   function stopFade() {
     clearInterval(fadeTimer)
     fadeTimer = undefined
+    fade = null
+  }
+
+  /** Конец кроссфейда: старый трек — на паузу и без источника, громкость обоим. */
+  function finishFade() {
+    if (!fade) return
+    const { from, to } = fade
+    stopFade()
+    from.pause()
+    from.removeAttribute('src')
+    from.load()
+    from.volume = volume
+    to.volume = volume
   }
 
   /** Плавно увести старый элемент в тишину и поднять новый. */
   function crossfade(from: HTMLAudioElement, to: HTMLAudioElement, ms: number) {
     stopFade()
-    const start = performance.now()
+    fade = { from, to, start: performance.now(), ms }
     to.volume = 0
     fadeTimer = setInterval(() => {
-      const k = Math.min(1, (performance.now() - start) / ms)
+      if (!fade) return
+      const k = Math.min(1, (performance.now() - fade.start) / fade.ms)
       to.volume = volume * k
       from.volume = volume * (1 - k)
-      if (k >= 1) {
-        stopFade()
-        from.pause()
-        from.removeAttribute('src')
-        from.load()
-        from.volume = volume
-      }
+      if (k >= 1) finishFade()
     }, 50)
   }
+
+  // ВРЕМЕННО — удалить, когда причина найдена: журнал защиты от двух одновременных треков (Safari).
+  function guardLog(message: string, el?: HTMLAudioElement) {
+    const w = window as unknown as { __audioGuardLog?: unknown[] }
+    const entry = {
+      t: new Date().toISOString(),
+      message,
+      hidden: document.hidden,
+      src: el?.getAttribute('src')?.slice(0, 120),
+      paused: el?.paused,
+      currentTime: el?.currentTime,
+    }
+    console.warn('[audio-guard]', entry)
+    const log = (w.__audioGuardLog ??= [])
+    log.push(entry)
+    if (log.length > 200) log.splice(0, log.length - 200)
+  }
+
+  /** Вкладка снова видна: доводим «проспавший» кроссфейд и глушим лишние играющие элементы. */
+  function reconcile() {
+    if (fade && performance.now() - fade.start >= fade.ms) {
+      guardLog('кроссфейд проспан — принудительное завершение', fade.from)
+      finishFade()
+    }
+    for (const a of els) {
+      if (a === cur() || a === fade?.from || a.paused) continue
+      if (a.getAttribute('src') === silent) continue
+      guardLog('лишний играющий элемент при возврате на вкладку', a)
+      a.pause()
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    guardLog(document.hidden ? 'вкладка скрыта' : 'вкладка снова видна', cur())
+    if (!document.hidden) reconcile()
+  })
 
   function preload(src: string) {
     const o = other()
