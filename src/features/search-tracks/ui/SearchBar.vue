@@ -6,8 +6,9 @@ import { useTrackSearch, type SearchFilter } from '../model/search'
 const { query, filter, schedule, run, recent, suggestions, suggest, remember } = useTrackSearch()
 
 // Подсказки под строкой поиска: сначала подходящие прошлые запросы, потом подсказки Яндекса
-const focused = ref(false)
 const typed = ref(false)
+const input = ref<InstanceType<typeof UiInput> | null>(null)
+const hintList = ref<HTMLUListElement | null>(null)
 const hints = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (!typed.value || q.length < 2 || filter.value === 'lyrics') return []
@@ -15,23 +16,44 @@ const hints = computed(() => {
   const fresh = suggestions.value.filter(s => !past.some(p => p.text.toLowerCase() === s.toLowerCase())).slice(0, 6).map(text => ({ text, past: false }))
   return [...past, ...fresh]
 })
-const showHints = computed(() => focused.value && hints.value.length > 0)
 
 function pick(text: string) {
-  query.value = text
   typed.value = false
+  query.value = text
   run()
   remember(text)
-  ;(document.activeElement as HTMLElement | null)?.blur()
+  input.value?.focus()
 }
 function onSubmit() {
   typed.value = false
   run()
   remember(query.value)
 }
+function onInput(text: string) {
+  typed.value = true
+  query.value = text
+  if (filter.value !== 'lyrics') suggest()
+}
+function closeHints(event: KeyboardEvent) {
+  if (!typed.value || event.isComposing) return
+  event.preventDefault()
+  event.stopPropagation()
+  typed.value = false
+  if (hintList.value?.contains(document.activeElement)) input.value?.focus()
+}
+function moveHint(event: KeyboardEvent, step: number) {
+  const buttons = hintList.value?.querySelectorAll('button')
+  if (!buttons?.length || event.isComposing) return
+  event.preventDefault()
+  const index = Array.from(buttons).findIndex(button => button === document.activeElement)
+  const next = index === -1 && step < 0 ? buttons.length - 1 : index + step
+  if (next < 0 || next >= buttons.length) input.value?.focus()
+  else buttons[next]?.focus()
+}
 function onFocusOut(e: FocusEvent) {
   // Клик по подсказке внутри формы — не закрываем раньше времени
-  if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) focused.value = false
+  if ((e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) return
+  typed.value = false
 }
 
 const filters: { label: string, value: SearchFilter }[] = [
@@ -42,68 +64,82 @@ const filters: { label: string, value: SearchFilter }[] = [
   { label: 'По тексту', value: 'lyrics' },
 ]
 
-// Переход по ссылке /search?q=… — сразу ищем.
 const route = useRoute()
+let mounted = false
+
+// При возврате сохраняем состояние конкретной записи истории, включая правки после /search?q=… .
+function saveSearch() {
+  history.replaceState({ ...history.state, audioSearch: { query: query.value, filter: filter.value } }, '')
+}
 onMounted(() => {
-  const q = route.query.q
-  if (typeof q === 'string' && q && q !== query.value) {
-    query.value = q
+  const saved = history.state?.audioSearch as { query: string, filter: SearchFilter } | undefined
+  const linkedQuery = route.query.q
+  const restoredQuery = saved?.query ?? (typeof linkedQuery === 'string' ? linkedQuery : query.value)
+  const restoredFilter = saved?.filter ?? filter.value
+  if (restoredQuery !== query.value || restoredFilter !== filter.value) {
+    query.value = restoredQuery
+    filter.value = restoredFilter
     run()
   }
+  mounted = true
+  saveSearch()
 })
 
-watch(query, () => {
-  schedule()
-  if (focused.value) {
-    typed.value = true
-    suggest()
-  }
-})
+watch(query, schedule, { flush: 'sync' })
+watch([query, filter], () => {
+  if (mounted) saveSearch()
+}, { flush: 'sync' })
 // Переключились на «По тексту» или обратно — результаты другого типа, ищем сразу
 watch(filter, (f, prev) => {
-  if (f === 'lyrics' || prev === 'lyrics') run()
-})
+  typed.value = false
+  if (mounted && (f === 'lyrics' || prev === 'lyrics')) run()
+}, { flush: 'sync' })
 </script>
 
 <template>
-  <form class="search-bar" role="search" @submit.prevent="onSubmit" @focusin="focused = true" @focusout="onFocusOut">
-    <UiInput v-model="query" type="search" :placeholder="filter === 'lyrics' ? 'Строчка из песни' : 'Треки, альбомы, исполнители'" autofocus clearable>
+  <form class="search-bar" role="search" @submit.prevent="onSubmit" @focusout="onFocusOut" @keydown.esc="closeHints">
+    <UiInput
+      ref="input"
+      :model-value="query"
+      type="search"
+      :placeholder="filter === 'lyrics' ? 'Строчка из песни' : 'Треки, альбомы, исполнители'"
+      aria-label="Поисковый запрос"
+      autofocus
+      clearable
+      @update:model-value="onInput"
+      @keydown.down="moveHint($event, 1)"
+      @keydown.up="moveHint($event, -1)"
+    >
       <template #icon>
         <Search />
       </template>
     </UiInput>
-    <ul v-if="showHints" class="search-bar__hints" role="listbox" aria-label="Подсказки">
+    <UiSegmented v-model="filter" :options="filters" label="Что искать" />
+    <ul v-if="hints.length" ref="hintList" class="search-bar__hints" aria-label="Подсказки" @keydown.down="moveHint($event, 1)" @keydown.up="moveHint($event, -1)">
       <li v-for="h in hints" :key="h.text">
-        <button type="button" class="search-bar__hint" role="option" @mousedown.prevent @click="pick(h.text)">
+        <button type="button" class="search-bar__hint" @mousedown.prevent @click="pick(h.text)">
           <component :is="h.past ? History : Search" class="search-bar__hint-icon" />
           <span>{{ h.text }}</span>
         </button>
       </li>
     </ul>
-    <UiSegmented v-model="filter" :options="filters" label="Что искать" />
   </form>
 </template>
 
 <style lang="scss" scoped>
 .search-bar {
-  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   max-width: 640px;
 
-  // Подсказки — поверх фильтров, сразу под строкой ввода
   &__hints {
     @include glass(true);
 
-    position: absolute;
-    top: calc(44px + var(--space-1));
-    right: 0;
-    left: 0;
-    z-index: 20;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     padding: var(--space-1);
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-lg);
     list-style: none;
   }
 
@@ -121,6 +157,10 @@ watch(filter, (f, prev) => {
     text-align: left;
 
     @include hover {
+      background: var(--c-surface);
+    }
+
+    &:focus-visible {
       background: var(--c-surface);
     }
 

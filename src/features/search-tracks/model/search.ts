@@ -55,13 +55,11 @@ export function useTrackSearch() {
   /** Подсказки по мере ввода: быстро (150 мс), отдельно от самого поиска */
   function suggest() {
     clearTimeout(suggestTimer)
+    const id = ++suggestId
+    suggestions.value = []
     const q = query.value.trim()
-    if (q.length < 2) {
-      suggestions.value = []
-      return
-    }
+    if (q.length < 2) return
     suggestTimer = setTimeout(async () => {
-      const id = ++suggestId
       const list = await $fetch<string[]>('/api/search/suggest', { query: { q } }).catch(() => [] as string[])
       if (id === suggestId && query.value.trim() === q) suggestions.value = list.filter(s => s.toLowerCase() !== q.toLowerCase())
     }, 150)
@@ -71,10 +69,12 @@ export function useTrackSearch() {
   let requestId = 0
 
   async function run() {
+    clearTimeout(timer)
     const q = query.value.trim()
     const id = ++requestId
     if (!q) {
       result.value = null
+      loading.value = false
       error.value = ''
       return
     }

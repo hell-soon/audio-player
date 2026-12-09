@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { vReveal } from '@/shared/lib'
+import { musicSourceLabel, vReveal } from '@/shared/lib'
 import { UiCover } from '@/shared/ui'
 
-defineProps<{ artist: ArtistInfo }>()
+defineProps<{ artist: ArtistInfo, showSource?: boolean }>()
 </script>
 
 <template>
   <NuxtLink v-reveal="'pop'" :to="`/artist/${artist.id}`" class="artist-card">
     <UiCover :src="artist.imageUrl" :size="400" rounded="full" class="artist-card__photo" />
     <span class="artist-card__name">{{ artist.name }}</span>
-    <span class="artist-card__sub">Исполнитель</span>
+    <span class="artist-card__sub">{{ showSource ? musicSourceLabel(artist.id) : 'Исполнитель' }}</span>
   </NuxtLink>
 </template>
 
