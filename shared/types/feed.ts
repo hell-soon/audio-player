@@ -200,6 +200,8 @@ export interface LikesSyncResult {
 
 /** Свежий релиз любимого исполнителя («Вышло новое») */
 export interface ReleaseInfo extends AlbumInfo {
+  version?: string
+  genre?: string
   /** ISO-дата релиза */
   releaseDate: string
   /** «Сингл» / «EP» / «Альбом» — подпись на карточке */

@@ -10,7 +10,7 @@ import { AlbumCard } from '@/entities/album'
 import { TrackList } from '@/widgets/track-list'
 import { GenreTile, useGenres } from '@/entities/station'
 import { TrackShelf } from '@/widgets/track-shelf'
-import { plural, useCachedFetch } from '@/shared/lib'
+import { genreLabel, plural, useCachedFetch } from '@/shared/lib'
 import { UiButton, UiIconButton } from '@/shared/ui'
 
 const { user } = useUserSession()
@@ -247,7 +247,13 @@ const { data: likedCovers } = useLikedCovers()
         <small>у ваших исполнителей</small>
       </h2>
       <div class="home__cards">
-        <AlbumCard v-for="r in releases" :key="r.id" :album="r" :subtitle="releaseLabel(r)" />
+        <AlbumCard
+          v-for="r in releases"
+          :key="r.id"
+          :album="r"
+          :subtitle="releaseLabel(r)"
+          :detail="[genreLabel(r.genre), r.version].filter(Boolean).join(' · ')"
+        />
       </div>
     </section>
 

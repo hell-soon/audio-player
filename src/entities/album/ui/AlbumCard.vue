@@ -1,15 +1,23 @@
 <script setup lang="ts">
-import { heroCover, vReveal } from '@/shared/lib'
+import { heroCover, musicSourceLabel, vReveal } from '@/shared/lib'
 import { UiCover } from '@/shared/ui'
 
-defineProps<{ album: AlbumInfo, /** Своя подпись вместо «год · исполнители» */ subtitle?: string }>()
+defineProps<{
+  album: AlbumInfo
+  /** Своя подпись вместо «год · исполнители». */
+  subtitle?: string
+  detail?: string
+  showSource?: boolean
+}>()
 </script>
 
 <template>
   <NuxtLink v-reveal :to="`/album/${album.id}`" class="album-card" @click="heroCover">
     <UiCover :src="album.coverUrl" :size="400" rounded="md" class="album-card__cover" />
     <span class="album-card__title">{{ album.title }}</span>
+    <span v-if="showSource" class="album-card__sub">{{ musicSourceLabel(album.id) }}</span>
     <span class="album-card__sub">{{ subtitle ?? [album.year, album.artists.join(', ')].filter(Boolean).join(' · ') }}</span>
+    <span v-if="detail" class="album-card__detail">{{ detail }}</span>
   </NuxtLink>
 </template>
 
@@ -51,6 +59,12 @@ defineProps<{ album: AlbumInfo, /** Своя подпись вместо «го�
 
     color: var(--c-text-muted);
     font-size: var(--fs-sm);
+  }
+
+  &__detail {
+    color: var(--c-text-muted);
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
 }
 </style>

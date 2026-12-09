@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check } from 'lucide-vue-next'
-import { formatDuration } from '@/shared/lib'
+import { formatDuration, musicSourceLabel } from '@/shared/lib'
 import { UiCover } from '@/shared/ui'
 import ArtistLinks from './ArtistLinks.vue'
 import TrackTitleLink from './TrackTitleLink.vue'
@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{ play: [] }>()
+const trackName = computed(() => [props.track.title, props.track.artists.join(', ')].filter(Boolean).join(' — '))
 
 /**
  * Долгое нажатие (телефон) и правая кнопка мыши (компьютер) открывают то же меню, что «⋮»:
@@ -81,18 +82,22 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
     ref="row"
     class="track-row"
     :class="{ 'is-active': active, 'is-selecting': selecting, 'is-selected': selected }"
-    :role="selecting ? 'checkbox' : 'button'"
-    :aria-checked="selecting ? Boolean(selected) : undefined"
-    tabindex="0"
-    :aria-current="active || undefined"
     @click="onClick"
-    @keydown.enter.prevent="$emit('play')"
     @contextmenu="onContextMenu"
     @touchstart.passive="onTouchStart"
     @touchmove.passive="onTouchMove"
     @touchend="onTouchEnd"
     @touchcancel="onTouchEnd"
   >
+    <button
+      type="button"
+      class="track-row__play"
+      :role="selecting ? 'checkbox' : undefined"
+      :aria-checked="selecting ? Boolean(selected) : undefined"
+      :aria-current="active || undefined"
+      :aria-label="selecting ? `Выбрать «${trackName}»` : `Воспроизвести «${trackName}»`"
+      @click.stop="onClick"
+    />
     <span v-if="selecting" class="track-row__check" aria-hidden="true">
       <Check v-if="selected" />
     </span>
@@ -115,7 +120,7 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
           v-if="showSource"
           class="track-row__source"
           :class="`is-${track.source}`"
-          :title="track.source === 'spotify' ? 'Spotify' : 'Яндекс Музыка'"
+          :title="musicSourceLabel(track.source)"
         >{{ track.source === 'spotify' ? 'S' : 'Я' }}</span>
         <ArtistLinks :track="track" class="track-row__artists" />
       </div>
@@ -123,13 +128,13 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
 
     <span v-if="showAlbum && track.album" class="track-row__album">{{ track.album }}</span>
 
-    <div class="track-row__actions" @click.stop @keydown.enter.stop>
+    <div class="track-row__actions" @click.stop>
       <slot name="actions" />
     </div>
 
     <span class="track-row__duration">{{ formatDuration(track.durationMs) }}</span>
 
-    <div v-if="!selecting" class="track-row__menu" @click.stop @keydown.enter.stop>
+    <div v-if="!selecting" class="track-row__menu" @click.stop>
       <slot name="menu" />
     </div>
   </div>
@@ -137,8 +142,6 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
 
 <style lang="scss" scoped>
 .track-row {
-  @include focus-ring;
-
   // Длинные плейлисты (сотни треков): строки за пределами экрана браузер не рисует.
   // Безопасно: меню трека телепортируется в body и не обрезается.
   content-visibility: auto;
@@ -157,6 +160,7 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
     }
   }
 
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -176,6 +180,22 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
 
   &.is-selected {
     background: var(--c-accent-soft);
+  }
+
+  &__play {
+    @include reset-button;
+    @include focus-ring;
+
+    // У строки остаётся большой клик, у ссылок и других действий — свой фокус.
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border-radius: inherit;
+    pointer-events: none;
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
   }
 
   // В режиме выбора ссылки не перехватывают нажатие ни мышью, ни пальцем
@@ -304,7 +324,7 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
     }
   }
 
-  // Лайк виден при наведении, на тач-экранах и если трек уже в любимых.
+  // Лайк виден при наведении, фокусе, на тач-экране или если трек уже в любимых.
   &__actions {
     display: flex;
     align-items: center;
@@ -315,8 +335,8 @@ onBeforeUnmount(() => clearTimeout(pressTimer))
       opacity: 1;
     }
 
-    @include down(md) {
-      display: none;
+    @media (pointer: coarse) {
+      opacity: 1;
     }
   }
 

@@ -3,9 +3,19 @@ import { Heart } from 'lucide-vue-next'
 import { useLikes } from '@/entities/library'
 import { UiIconButton } from '@/shared/ui'
 
-const props = withDefaults(defineProps<{ track: Track, size?: 'sm' | 'md' | 'lg', /** клавиша в подсказке (только у текущего трека) */ shortcut?: string }>(), { size: 'sm' })
+const props = withDefaults(defineProps<{
+  track: Track
+  size?: 'sm' | 'md' | 'lg'
+  /** Клавиша в подсказке (только у текущего трека). */
+  shortcut?: string
+  spotifySaved?: boolean
+}>(), { size: 'sm' })
 const likes = useLikes()
 const liked = computed(() => likes.isLiked(props.track.uid))
+const label = computed(() => {
+  if (props.spotifySaved) return liked.value ? 'Убрать из любимых Audio и Spotify' : 'В любимые Audio'
+  return liked.value ? 'Убрать из любимых' : 'В любимые'
+})
 // Анимация — только по нажатию (а не у каждого лайкнутого трека при открытии списка)
 const burst = ref(0)
 const unliked = ref(0)
@@ -22,7 +32,7 @@ function onClick() {
     :class="{ 'is-liked': liked, 'is-popping': burst && liked }"
     :size="size"
     :shortcut="shortcut"
-    :label="liked ? 'Убрать из любимых' : 'В любимые'"
+    :label="label"
     :active="liked"
     @click.stop="onClick"
   >

@@ -71,7 +71,7 @@ const items = computed<UiMenuItem[]>(() => [
 
 <template>
   <UiMenu :items="items" label="Действия с треком">
-    <UiIconButton label="Ещё" size="sm">
+    <UiIconButton :label="`Ещё действия для «${track.title}»`" size="sm">
       <EllipsisVertical />
     </UiIconButton>
   </UiMenu>

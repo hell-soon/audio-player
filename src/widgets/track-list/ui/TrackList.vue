@@ -16,6 +16,7 @@ const props = withDefaults(defineProps<{
   showCover?: boolean
   showAlbum?: boolean
   showSource?: boolean
+  spotifySaved?: boolean
   /** Строки можно удалять (плейлист) */
   removable?: boolean
   /** Компактная сетка в несколько колонок (главная) */
@@ -188,7 +189,7 @@ function play(i: number) {
         @pointerdown="player.warmTrack(t)"
       >
         <template #actions>
-          <LikeButton :track="t" />
+          <LikeButton :track="t" :spotify-saved="spotifySaved" />
         </template>
         <template #menu>
           <TrackMenu

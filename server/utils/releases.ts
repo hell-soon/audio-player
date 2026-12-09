@@ -39,6 +39,8 @@ export async function newReleases(event: H3Event, userId: string): Promise<Relea
         coverUrl: coverUrl(al.coverUri, '400x400'),
         releaseDate: new Date(date).toISOString(),
         kindLabel: typeLabel(al),
+        version: typeof al.version === 'string' ? al.version.trim() : undefined,
+        genre: typeof al.genre === 'string' ? al.genre : undefined,
       }]
     })
   })

@@ -65,7 +65,7 @@ useHead({ title: () => data.value?.title ?? 'Плейлист' })
       />
     </template>
     <template #default="{ tracks }">
-      <TrackList :tracks="tracks" />
+      <TrackList :tracks="tracks" :spotify-saved="id === 'spotify:saved'" />
     </template>
   </CollectionView>
 </template>

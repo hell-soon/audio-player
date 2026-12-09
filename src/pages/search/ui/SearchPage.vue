@@ -7,6 +7,7 @@ import { usePlayer } from '@/entities/player'
 import { useMusicServices } from '@/entities/preferences'
 import { GenreTile, useGenres } from '@/entities/station'
 import { TrackList } from '@/widgets/track-list'
+import { musicSourceLabel } from '@/shared/lib'
 import { UiCover, UiEmptyState, UiIconButton, UiPageHeader, UiSkeletonRows } from '@/shared/ui'
 
 const NuxtLink = resolveComponent('NuxtLink')
@@ -31,9 +32,9 @@ const topLink = computed(() => {
 const topView = computed(() => {
   const t = top.value
   if (!t) return null
-  if (t.kind === 'artist') return { title: t.artist.name, sub: 'Исполнитель', cover: t.artist.imageUrl, round: true }
-  if (t.kind === 'album') return { title: t.album.title, sub: `Альбом · ${t.album.artists.join(', ')}`, cover: t.album.coverUrl, round: false }
-  return { title: t.track.title, sub: `Трек · ${t.track.artists.join(', ')}`, cover: t.track.coverUrl, round: false }
+  if (t.kind === 'artist') return { title: t.artist.name, sub: 'Исполнитель', source: musicSourceLabel(t.artist.id), cover: t.artist.imageUrl, round: true }
+  if (t.kind === 'album') return { title: t.album.title, sub: `Альбом · ${t.album.artists.join(', ')}`, source: musicSourceLabel(t.album.id), cover: t.album.coverUrl, round: false }
+  return { title: t.track.title, sub: `Трек · ${t.track.artists.join(', ')}`, source: musicSourceLabel(t.track.source), cover: t.track.coverUrl, round: false }
 })
 
 function playTop() {
@@ -135,7 +136,7 @@ function playTop() {
               <component :is="topLink ? NuxtLink : 'div'" :to="topLink" class="top-card" @click="!topLink && playTop()">
                 <UiCover :src="topView.cover" :size="112" :rounded="topView.round ? 'full' : 'md'" />
                 <span class="top-card__title">{{ topView.title }}</span>
-                <span class="top-card__sub">{{ topView.sub }}</span>
+                <span class="top-card__sub">{{ topView.source }} · {{ topView.sub }}</span>
                 <button type="button" class="top-card__play" aria-label="Играть" @click.stop.prevent="playTop">
                   <Play fill="currentColor" />
                 </button>
@@ -154,7 +155,7 @@ function playTop() {
               Исполнители
             </h2>
             <div class="search__grid">
-              <ArtistCard v-for="a in r.artists.slice(0, 7)" :key="a.id" :artist="a" />
+              <ArtistCard v-for="a in r.artists.slice(0, 7)" :key="a.id" :artist="a" show-source />
             </div>
           </section>
 
@@ -163,7 +164,7 @@ function playTop() {
               Альбомы
             </h2>
             <div class="search__grid">
-              <AlbumCard v-for="a in r.albums.slice(0, 7)" :key="a.id" :album="a" />
+              <AlbumCard v-for="a in r.albums.slice(0, 7)" :key="a.id" :album="a" show-source />
             </div>
           </section>
 
@@ -181,10 +182,10 @@ function playTop() {
           <TrackList :tracks="r.tracks" show-source />
         </div>
         <div v-else-if="filter === 'albums'" class="search__grid">
-          <AlbumCard v-for="a in r.albums" :key="a.id" :album="a" />
+          <AlbumCard v-for="a in r.albums" :key="a.id" :album="a" show-source />
         </div>
         <div v-else class="search__grid">
-          <ArtistCard v-for="a in r.artists" :key="a.id" :artist="a" />
+          <ArtistCard v-for="a in r.artists" :key="a.id" :artist="a" show-source />
         </div>
       </template>
     </div>
