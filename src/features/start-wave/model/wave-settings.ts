@@ -21,8 +21,10 @@ export function useWaveSettings() {
   const mood = useCookie<WaveMood>('wave_mood', { default: () => 'all', maxAge: 60 * 60 * 24 * 365 })
   const diversity = useCookie<WaveDiversity>('wave_diversity', { default: () => 'default', maxAge: 60 * 60 * 24 * 365 })
 
-  async function apply() {
-    await $fetch('/api/radio/wave-settings', { method: 'POST', body: { mood: mood.value, diversity: diversity.value } })
+  async function apply(nextMood: WaveMood, nextDiversity: WaveDiversity) {
+    await $fetch('/api/radio/wave-settings', { method: 'POST', body: { mood: nextMood, diversity: nextDiversity } })
+    mood.value = nextMood
+    diversity.value = nextDiversity
   }
   return { mood, diversity, apply }
 }

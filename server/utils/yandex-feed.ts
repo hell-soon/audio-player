@@ -61,24 +61,6 @@ export async function yandexPlaylist(event: H3Event, uid: string, kind: string):
   }
 }
 
-export async function yandexStations(event: H3Event): Promise<StationInfo[]> {
-  const res = await ymGet<{ result: any }>(event, '/rotor/stations/dashboard')
-  const list: any[] = res.result?.stations ?? []
-  return list.flatMap((s) => {
-    const st = s?.station ?? s
-    const id = st?.id
-    if (!id?.type || !id?.tag || !st?.name) return []
-    // «Моя волна» уже есть отдельной карточкой.
-    if (id.type === 'user') return []
-    return [{
-      id: `${id.type}:${id.tag}`,
-      name: st.name,
-      color: st.icon?.backgroundColor,
-      iconUrl: st.icon?.imageUrl ? coverUrl(st.icon.imageUrl, '100x100') : undefined,
-    }]
-  }).slice(0, 16)
-}
-
 export async function yandexChart(event: H3Event): Promise<Track[]> {
   const res = await ymGet<{ result: any }>(event, '/landing3/chart')
   const items: any[] = res.result?.chart?.tracks ?? []

@@ -6,7 +6,7 @@ import { coverAccent, coverOfSize, useLoadedSrc } from '@/shared/lib'
  * Фон всего приложения: сильно размытая обложка текущего трека (или мягкие пятна акцента,
  * если ничего не играет). Цвет берётся самим размытием — без анализа пикселей и CORS.
  */
-const props = defineProps<{ cover?: string }>()
+const props = defineProps<{ cover?: string, home?: boolean }>()
 const player = usePlayer()
 // Размытому фону хватает маленькой картинки: после blur(90px) разницы не видно, а декодировать в разы дешевле
 const src = useLoadedSrc(() => coverOfSize(props.cover ?? player.current.value?.coverUrl, 100))
@@ -40,7 +40,7 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 </script>
 
 <template>
-  <div class="ambient" aria-hidden="true">
+  <div class="ambient" :class="{ 'ambient--home': home }" aria-hidden="true">
     <div class="ambient__blobs" />
     <Transition name="ambient-fade">
       <img v-if="src" :key="src" :src="src" class="ambient__image" alt="">
@@ -59,6 +59,18 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
   background: color-mix(in srgb, var(--c-bg) 74%, var(--ambient-tint, var(--c-bg)));
   transition: background-color 1s var(--ease);
   pointer-events: none;
+
+  &--home {
+    background: var(--c-bg);
+
+    .ambient__blobs {
+      display: none;
+    }
+
+    .ambient__veil {
+      background: linear-gradient(to bottom, color-mix(in srgb, var(--c-bg) 42%, transparent), color-mix(in srgb, var(--c-bg) 48%, transparent) 55%, var(--c-bg));
+    }
+  }
 
   &__blobs {
     position: absolute;
