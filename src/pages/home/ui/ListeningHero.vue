@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowLeft, ListMusic, Maximize2, Play, SlidersHorizontal } from 'lucide-vue-next'
-import { PlayerControls, PlayerProgress } from '@/features/player-controls'
+import { LikeButton } from '@/features/like-track'
+import { PlayerControls, PlayerProgress, VolumeControl } from '@/features/player-controls'
 import { WaveSettings } from '@/features/start-wave'
 import { inlineControlsKey, useNowPlayingView, usePlayer } from '@/entities/player'
 import { coverOfSize, useTilt } from '@/shared/lib'
@@ -57,8 +58,10 @@ function closeWave() {
           <p v-if="current?.artists.length" class="listening__artist">{{ current.artists.join(', ') }}</p>
           <div v-if="current" ref="controlsEl" class="listening__playback" :inert="inlineControls?.visible.value === false">
             <PlayerProgress v-if="duration > 0" stacked class="listening__timing" />
-            <div class="listening__transport">
-              <PlayerControls transport-only />
+            <PlayerControls class="listening__transport" />
+            <div class="listening__playback-actions">
+              <LikeButton :track="current" shortcut="l" />
+              <VolumeControl />
               <UiIconButton label="Развернуть" shortcut="f" size="sm" @click="view.show()">
                 <Maximize2 />
               </UiIconButton>
@@ -252,6 +255,10 @@ function closeWave() {
   }
 
   &__transport {
+    justify-self: start;
+  }
+
+  &__playback-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
