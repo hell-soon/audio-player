@@ -1,26 +1,31 @@
 <script setup lang="ts">
-import { ArrowDown, ListMusic, Pause, Play, Radio } from 'lucide-vue-next'
-import { WaveSettingsButton } from '@/features/start-wave'
-import { useNowPlayingView, usePlayer } from '@/entities/player'
-import { formatDuration } from '@/shared/lib'
-import { UiButton, UiCover } from '@/shared/ui'
+import { ArrowDown, ArrowLeft, ListMusic, Maximize2, Play, SlidersHorizontal } from 'lucide-vue-next'
+import { PlayerControls, PlayerProgress } from '@/features/player-controls'
+import { WaveSettings } from '@/features/start-wave'
+import { inlineControlsKey, useNowPlayingView, usePlayer } from '@/entities/player'
+import { coverOfSize } from '@/shared/lib'
+import { UiButton, UiCover, UiIconButton } from '@/shared/ui'
 
 defineProps<{ canStartWave: boolean, canTuneWave: boolean }>()
 
 const player = usePlayer()
 const view = useNowPlayingView()
-const { current, duration, isPlaying, position, waveStartStatus } = player
+const { current, duration, error, waveError, waveStartStatus } = player
+const inlineControls = inject(inlineControlsKey)
+const controlsEl = inlineControls?.element ?? ref<HTMLElement | null>(null)
+const waveOpen = ref(false)
+const waveToggle = ref<HTMLButtonElement | null>(null)
+
+function closeWave() {
+  waveOpen.value = false
+  waveToggle.value?.focus({ preventScroll: true })
+}
 
 // В очереди плеера уже учтено перемешивание. Пульт получает только текущий трек.
 const upcoming = computed(() => {
   const start = player.index.value + 1
   return player.queue.value.slice(start, start + 3)
 })
-
-function play() {
-  if (current.value) player.toggle()
-  else player.startWave()
-}
 </script>
 
 <template>
@@ -28,6 +33,12 @@ function play() {
     <div class="listening__body">
       <div class="listening__track">
         <div v-if="current" class="listening__art" aria-hidden="true">
+          <img
+            v-if="current.coverUrl"
+            :src="coverOfSize(current.coverUrl, 100)"
+            class="listening__glow"
+            alt=""
+          >
           <UiCover :src="current.coverUrl" :size="360" rounded="md" :fade="false" />
         </div>
         <div class="listening__detail">
@@ -36,56 +47,73 @@ function play() {
           </p>
           <h1 id="listening-title" class="listening__title">{{ current?.title ?? 'Моя волна' }}</h1>
           <p v-if="current?.artists.length" class="listening__artist">{{ current.artists.join(', ') }}</p>
-          <div v-if="current && duration > 0" class="listening__timing">
-            <progress aria-label="Позиция воспроизведения" :value="position" :max="duration" />
-            <div class="listening__times">
-              <span>{{ formatDuration(position) }}</span>
-              <span>{{ formatDuration(duration) }}</span>
+          <div v-if="current" ref="controlsEl" class="listening__playback" :inert="inlineControls?.visible.value === false">
+            <PlayerProgress v-if="duration > 0" stacked class="listening__timing" />
+            <div class="listening__transport">
+              <PlayerControls transport-only />
+              <UiIconButton label="Развернуть" shortcut="f" size="sm" @click="view.show()">
+                <Maximize2 />
+              </UiIconButton>
             </div>
           </div>
-          <div class="listening__actions">
-            <UiButton variant="primary" :loading="!current && !!waveStartStatus" :disabled="!current && !canStartWave" @click="play">
-              <template #icon>
-                <Pause v-if="isPlaying" aria-hidden="true" />
-                <Play v-else aria-hidden="true" />
-              </template>
-              {{ current ? (isPlaying ? 'Пауза' : 'Продолжить') : 'Включить Мою волну' }}
-            </UiButton>
+          <div v-if="canStartWave || !current" class="listening__actions">
             <UiButton
-              v-if="current && !current.coverUrl && canStartWave"
-              :disabled="!!waveStartStatus"
+              v-if="!current || (!current.coverUrl && canStartWave)"
+              :variant="current ? 'secondary' : 'primary'"
+              :loading="!!waveStartStatus"
+              :disabled="!canStartWave"
               @click="player.startWave()"
             >
+              <template #icon><Play aria-hidden="true" /></template>
               Включить Мою волну
             </UiButton>
-            <WaveSettingsButton v-if="canTuneWave" />
-            <UiButton v-else-if="current?.coverUrl && canStartWave" :disabled="!!waveStartStatus" @click="player.startWave()">
-              <template #icon><Radio aria-hidden="true" /></template>
+            <button
+              v-if="canStartWave"
+              ref="waveToggle"
+              type="button"
+              class="listening__tune"
+              :aria-expanded="waveOpen"
+              aria-controls="listening-panel"
+              :disabled="!!waveStartStatus"
+              @click="waveOpen = !waveOpen"
+            >
+              <SlidersHorizontal aria-hidden="true" />
               Сменить волну
-            </UiButton>
+            </button>
           </div>
-          <p v-if="waveStartStatus" class="listening__status" role="status">{{ waveStartStatus }}</p>
+          <p v-if="waveError || error" class="listening__status" role="alert">{{ waveError || error }}</p>
+          <p v-else-if="waveStartStatus" class="listening__status" role="status">{{ waveStartStatus }}</p>
         </div>
       </div>
 
-      <section class="listening__queue" aria-labelledby="listening-queue">
-        <h2 id="listening-queue">Дальше</h2>
-        <ol v-if="upcoming.length">
-          <li v-for="(track, i) in upcoming" :key="`${track.uid}:${i}`">
-            <UiCover :src="track.coverUrl" :size="40" aria-hidden="true" />
-            <div class="listening__next">
-              <span>{{ track.title }}</span>
-              <span>{{ track.artists.join(', ') }}</span>
-            </div>
-          </li>
-        </ol>
-        <p v-else class="listening__empty">
-          {{ player.controlling.value ? 'Очередь недоступна на этом устройстве' : 'В очереди пока нет следующих треков' }}
-        </p>
-        <UiButton v-if="current" class="listening__open-queue" variant="ghost" size="sm" @click="view.showQueue()">
-          <template #icon><ListMusic aria-hidden="true" /></template>
-          Открыть очередь
-        </UiButton>
+      <section id="listening-panel" class="listening__queue" aria-labelledby="listening-queue">
+        <template v-if="waveOpen && canStartWave">
+          <UiButton variant="ghost" size="sm" class="listening__back" @click="closeWave">
+            <template #icon><ArrowLeft aria-hidden="true" /></template>
+            Назад к очереди
+          </UiButton>
+          <h2 id="listening-queue">Сменить волну</h2>
+          <WaveSettings :can-tune="canTuneWave" @started="closeWave" />
+        </template>
+        <template v-else>
+          <h2 id="listening-queue">Дальше</h2>
+          <ol v-if="upcoming.length">
+            <li v-for="(track, i) in upcoming" :key="`${track.uid}:${i}`">
+              <UiCover :src="track.coverUrl" :size="40" aria-hidden="true" />
+              <div class="listening__next">
+                <span>{{ track.title }}</span>
+                <span>{{ track.artists.join(', ') }}</span>
+              </div>
+            </li>
+          </ol>
+          <p v-else class="listening__empty">
+            {{ player.controlling.value ? 'Очередь недоступна на этом устройстве' : 'В очереди пока нет следующих треков' }}
+          </p>
+          <UiButton v-if="current" class="listening__open-queue" variant="ghost" size="sm" @click="view.showQueue()">
+            <template #icon><ListMusic aria-hidden="true" /></template>
+            Открыть очередь
+          </UiButton>
+        </template>
       </section>
     </div>
 
@@ -126,6 +154,8 @@ function play() {
   }
 
   &__art {
+    position: relative;
+    isolation: isolate;
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     width: min(100%, 360px);
@@ -136,6 +166,33 @@ function play() {
     :deep(.ui-cover) {
       max-inline-size: 100%;
       max-block-size: 100%;
+    }
+  }
+
+  // Как в «Сейчас играет»: под квадратом лежит размытая копия той же обложки.
+  &__glow {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    filter: blur(32px) saturate(1.6);
+    transition-property: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &__art:hover &__glow {
+      opacity: 0.8;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    &__glow {
+      transition: opacity var(--dur) var(--ease);
     }
   }
 
@@ -165,43 +222,23 @@ function play() {
     overflow-wrap: anywhere;
   }
 
-  &__timing {
+  &__playback {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
+    gap: var(--space-2);
     max-width: 23rem;
-    margin-top: var(--space-5);
-
-    progress {
-      width: 100%;
-      height: 4px;
-      border: 0;
-      border-radius: var(--radius-full);
-      appearance: none;
-      overflow: hidden;
-      background: var(--c-surface-active);
-      color: var(--c-accent);
-
-      &::-webkit-progress-bar {
-        background: var(--c-surface-active);
-      }
-
-      &::-webkit-progress-value {
-        background: var(--c-accent);
-      }
-
-      &::-moz-progress-bar {
-        background: var(--c-accent);
-      }
-    }
+    margin-top: var(--space-3);
   }
 
-  &__times {
-    display: flex;
-    justify-content: space-between;
+  &__timing :deep(.progress__time) {
     color: var(--listening-muted);
-    font-size: var(--fs-xs);
-    font-variant-numeric: tabular-nums;
+  }
+
+  &__transport {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   &__actions {
@@ -209,6 +246,42 @@ function play() {
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-top: var(--space-4);
+  }
+
+  &__tune {
+    @include reset-button;
+    @include focus-ring;
+
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 40px;
+    padding-inline: var(--space-4);
+    border-radius: var(--radius-full);
+    background: var(--c-surface);
+    font-size: var(--fs-md);
+    font-weight: 600;
+
+    @include hover {
+      background: var(--c-surface-hover);
+    }
+
+    &[aria-expanded='true'] {
+      background: var(--c-surface-active);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+    }
+
+    svg {
+      width: 1.15em;
+      height: 1.15em;
+    }
+  }
+
+  &__back {
+    margin-inline-start: calc(var(--space-3) * -1);
   }
 
   &__status {
@@ -320,10 +393,6 @@ function play() {
     &__queue {
       gap: var(--space-2);
       padding: var(--space-3);
-    }
-
-    &__timing {
-      margin-top: var(--space-3);
     }
   }
 }
