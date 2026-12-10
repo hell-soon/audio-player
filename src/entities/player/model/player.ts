@@ -31,6 +31,8 @@ export type RepeatMode = 'off' | 'all' | 'one'
 const queue = ref<Track[]>([])
 const index = ref(-1)
 const current = computed<Track | null>(() => queue.value[index.value] ?? null)
+/** Позиции, которые уже звучали в текущем порядке очереди. */
+const playedQueueIndexes = reactive(new Set<number>())
 const isPlaying = ref(false)
 const buffering = ref(false)
 const position = ref(0)
@@ -49,6 +51,10 @@ let queueRev = 0
 let queueGeneration = 0
 watch(queue, () => {
   queueRev++
+  // Правки очереди могут заменить записи после текущей, например после возврата назад.
+  for (const i of playedQueueIndexes) {
+    if (i > index.value) playedQueueIndexes.delete(i)
+  }
   // Очередь поменялась (добавили трек, «играть следующим») — обновить кэш следующих треков
   if (import.meta.client) setTimeout(prefetchUpcoming, 1500)
 })
@@ -70,6 +76,7 @@ const callbacks: EngineCallbacks = {
   onPlaying(p) {
     isPlaying.value = p
     if (p) {
+      if (current.value) playedQueueIndexes.add(index.value)
       skipStreak = 0
       error.value = ''
     }
@@ -309,6 +316,7 @@ let pendingMore: Promise<Track[]> | null = null
 
 function resetQueueRefill() {
   queueGeneration++
+  playedQueueIndexes.clear()
   pendingMore = null
   radioLoading.value = false
 }
@@ -526,6 +534,8 @@ function toggleShuffle() {
   shuffle.value = !shuffle.value
   const cur = current.value
   if (!cur) return
+  const played = playedQueueIndexes.has(index.value)
+  playedQueueIndexes.clear()
   if (shuffle.value) {
     originalQueue = queue.value.slice()
     const rest = queue.value.filter((_, i) => i !== index.value)
@@ -536,6 +546,7 @@ function toggleShuffle() {
     queue.value = originalQueue.slice()
     index.value = Math.max(0, queue.value.findIndex(t => t.uid === cur.uid))
   }
+  if (played) playedQueueIndexes.add(index.value)
 }
 
 /** Вставить сразу после текущего трека. */
@@ -749,6 +760,7 @@ function restore(r: ResumeState) {
   queue.value = q.queue.slice()
   originalQueue = q.queue.slice()
   index.value = i
+  playedQueueIndexes.add(i)
   radioSource.value = q.radio ?? null
   position.value = r.positionMs
   duration.value = r.track.durationMs
@@ -888,6 +900,7 @@ export function usePlayer() {
     // При управлении другим устройством показываем его состояние.
     queue: computed(() => (remote.value ? [] : queue.value)),
     index: computed(() => (remote.value ? -1 : index.value)),
+    playedQueueIndexes: readonly(playedQueueIndexes),
     current: computed<Track | null>(() => (remote.value ? r.value?.track ?? null : current.value)),
     isPlaying: computed(() => (remote.value ? Boolean(r.value?.isPlaying) : isPlaying.value)),
     buffering: computed(() => (remote.value ? false : buffering.value)),

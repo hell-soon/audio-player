@@ -4,8 +4,8 @@ import { LikeButton } from '@/features/like-track'
 import { PlayerControls, PlayerProgress, VolumeControl } from '@/features/player-controls'
 import { WaveSettings } from '@/features/start-wave'
 import { inlineControlsKey, useNowPlayingView, usePlayer } from '@/entities/player'
-import { coverOfSize, useTilt } from '@/shared/lib'
-import { UiButton, UiCover, UiIconButton } from '@/shared/ui'
+import { UiButton, UiIconButton } from '@/shared/ui'
+import CoverStack from './CoverStack.vue'
 import UpcomingQueue from './UpcomingQueue.vue'
 
 defineProps<{ canStartWave: boolean, canTuneWave: boolean }>()
@@ -15,8 +15,6 @@ const view = useNowPlayingView()
 const { current, duration, error, waveError, waveStartStatus } = player
 const inlineControls = inject(inlineControlsKey)
 const controlsEl = inlineControls?.element ?? ref<HTMLElement | null>(null)
-const art = ref<HTMLElement | null>(null)
-useTilt(art)
 
 const waveOpen = ref(false)
 const waveToggle = ref<HTMLButtonElement | null>(null)
@@ -36,20 +34,7 @@ function closeWave() {
   <section class="listening" aria-labelledby="listening-title">
     <div class="listening__body">
       <div class="listening__track">
-        <div v-if="current" ref="art" class="listening__art" aria-hidden="true">
-          <div class="listening__tilt">
-            <img
-              v-if="current.coverUrl"
-              :src="coverOfSize(current.coverUrl, 100)"
-              class="listening__glow"
-              alt=""
-            >
-            <div class="listening__frame" :class="{ 'np-cover-source': coverIsSource }">
-              <UiCover :src="current.coverUrl" :size="360" rounded="md" :fade="false" />
-              <span v-if="current.coverUrl" class="listening__glare" />
-            </div>
-          </div>
-        </div>
+        <CoverStack v-if="current" class="listening__art" :cover-is-source="coverIsSource" />
         <div class="listening__detail">
           <p v-if="current" class="listening__source">
             {{ current.source === 'spotify' ? 'Spotify' : 'Яндекс Музыка' }}
@@ -157,62 +142,6 @@ function closeWave() {
 
     &:has(.listening__art) {
       grid-template-columns: minmax(0, min(45%, 360px)) minmax(0, 1fr);
-    }
-  }
-
-  &__art {
-    display: grid;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    width: min(100%, 360px);
-    aspect-ratio: 1;
-    perspective: 1100px;
-  }
-
-  &__tilt {
-    position: relative;
-  }
-
-  &__frame {
-    position: relative;
-    display: grid;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    height: 100%;
-    overflow: hidden;
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-lg);
-
-    :deep(.ui-cover) {
-      max-inline-size: 100%;
-      max-block-size: 100%;
-    }
-  }
-
-  &__glow,
-  &__glare {
-    display: none;
-  }
-
-  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    &__tilt {
-      @include cover-tilt;
-    }
-
-    &__art:hover &__tilt {
-      transition-duration: 0.12s;
-    }
-
-    &__glow {
-      @include cover-glow;
-
-      display: block;
-      opacity: 0.75;
-      pointer-events: none;
-    }
-
-    &__glare {
-      @include cover-glare;
-
-      display: block;
     }
   }
 
@@ -394,12 +323,6 @@ function closeWave() {
 
     &__track:has(.listening__art) {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    &__art {
-      width: clamp(120px, 43cqw, 210px);
-      justify-self: center;
-      max-width: 100%;
     }
 
     &__queue {

@@ -4,7 +4,8 @@
     "deploymentEnabled": {
       "agent/home-playback-controls": false,
       "agent/home-glass-tilt": false,
-      "agent/home-player-motion": false
+      "agent/home-player-motion": false,
+      "agent/issue-43": false
     }
   }
 }
