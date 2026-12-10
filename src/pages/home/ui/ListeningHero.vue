@@ -5,6 +5,7 @@ import { WaveSettings } from '@/features/start-wave'
 import { inlineControlsKey, useNowPlayingView, usePlayer } from '@/entities/player'
 import { coverOfSize, useTilt } from '@/shared/lib'
 import { UiButton, UiCover, UiIconButton } from '@/shared/ui'
+import UpcomingQueue from './UpcomingQueue.vue'
 
 defineProps<{ canStartWave: boolean, canTuneWave: boolean }>()
 
@@ -28,12 +29,6 @@ function closeWave() {
   waveOpen.value = false
   waveToggle.value?.focus({ preventScroll: true })
 }
-
-// В очереди плеера уже учтено перемешивание. Пульт получает только текущий трек.
-const upcoming = computed(() => {
-  const start = player.index.value + 1
-  return player.queue.value.slice(start, start + 3)
-})
 </script>
 
 <template>
@@ -114,18 +109,7 @@ const upcoming = computed(() => {
           <div v-else key="queue" class="listening__pane">
             <div class="listening__pane-content">
               <h2>Дальше</h2>
-              <ol v-if="upcoming.length">
-                <li v-for="(track, i) in upcoming" :key="`${track.uid}:${i}`">
-                  <UiCover :src="track.coverUrl" :size="40" aria-hidden="true" />
-                  <div class="listening__next">
-                    <span>{{ track.title }}</span>
-                    <span>{{ track.artists.join(', ') }}</span>
-                  </div>
-                </li>
-              </ol>
-              <p v-else class="listening__empty">
-                {{ player.controlling.value ? 'Очередь недоступна на этом устройстве' : 'В очереди пока нет следующих треков' }}
-              </p>
+              <UpcomingQueue />
               <UiButton v-if="current" class="listening__open-queue" variant="ghost" size="sm" @click="view.showQueue()">
                 <template #icon><ListMusic aria-hidden="true" /></template>
                 Открыть очередь
@@ -348,41 +332,9 @@ const upcoming = computed(() => {
       font-size: var(--fs-lg);
       font-weight: 700;
     }
-
-    ol {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-2);
-      width: 100%;
-      list-style: none;
-    }
-
-    li {
-      display: flex;
-      align-items: center;
-      gap: var(--space-3);
-      min-width: 0;
-    }
   }
 
-  &__next {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-    font-size: var(--fs-sm);
-
-    span {
-      @include truncate;
-    }
-
-    span + span {
-      color: var(--listening-muted);
-      font-size: var(--fs-xs);
-    }
-  }
-
-  &__open-queue,
-  &__empty {
+  &__open-queue {
     color: var(--listening-muted);
     font-size: var(--fs-sm);
   }
