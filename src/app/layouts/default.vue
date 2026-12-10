@@ -3,7 +3,7 @@ import { HotkeysHelp, useHotkeys } from '@/features/hotkeys'
 import { ListenTogetherBar } from '@/features/listen-together'
 import { useCoverAccent } from '@/features/switch-theme'
 import { useLikes } from '@/entities/library'
-import { usePlayer } from '@/entities/player'
+import { inlineControlsKey, usePlayer } from '@/entities/player'
 import { useMusicServices } from '@/entities/preferences'
 import { useSpotifyAccount } from '@/entities/spotify-account'
 import { AmbientBackdrop } from '@/widgets/ambient-backdrop'
@@ -26,6 +26,30 @@ useHotkeys()
  */
 const route = useRoute()
 const mainEl = ref<HTMLElement | null>(null)
+const inlineControlsEl = ref<HTMLElement | null>(null)
+const inlineControlsVisible = ref(true)
+provide(inlineControlsKey, { element: inlineControlsEl, visible: inlineControlsVisible })
+const home = computed(() => route.path === '/')
+
+if (import.meta.client) {
+  watch([mainEl, inlineControlsEl], ([main, controls], _previous, onCleanup) => {
+    if (!main || !controls) {
+      inlineControlsVisible.value = true
+      return
+    }
+
+    // Разные пороги для появления и скрытия: небольшой скролл у края не мигает плеером.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry) return
+      const { intersectionRatio } = entry
+      if (intersectionRatio <= 0.05) inlineControlsVisible.value = false
+      else if (intersectionRatio >= 0.25) inlineControlsVisible.value = true
+    }, { root: main, threshold: [0.05, 0.25] })
+    observer.observe(controls)
+    onCleanup(() => observer.disconnect())
+  }, { flush: 'post' })
+}
+
 // Высота «парящих» плеера и меню на телефоне — отступ снизу у содержимого (меняется: плеер появился, «Слушаете вместе»)
 const bottomEl = ref<HTMLElement | null>(null)
 const shellEl = ref<HTMLElement | null>(null)
@@ -127,8 +151,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div ref="shellEl" class="shell" :class="{ 'shell--home': route.path === '/' }">
-    <AmbientBackdrop :home="route.path === '/'" />
+  <div ref="shellEl" class="shell" :class="{ 'shell--home': home }">
+    <AmbientBackdrop :home="home" />
     <AppSidebar class="shell__rail" />
     <main ref="mainEl" class="shell__main">
       <div ref="contentEl" class="shell__content" @animationend.self="contentEl?.classList.remove('is-entering')">
@@ -137,7 +161,7 @@ onMounted(() => {
     </main>
     <div ref="bottomEl" class="shell__bottom">
       <ListenTogetherBar class="shell__together" />
-      <PlayerBar />
+      <PlayerBar :dock-hidden="home && inlineControlsVisible" />
       <MobileNav class="shell__mobile-nav" />
     </div>
     <NowPlaying />
@@ -173,17 +197,6 @@ onMounted(() => {
   // Над эмбиент-фоном (он fixed, z-index 0).
   &__rail,
   &__main,
-  // На главной нижняя панель сохраняет своё место, а список прокручивается выше неё.
-  &--home &__main {
-    container-type: size;
-    margin-bottom: var(--bottom-h, 0px);
-    scroll-padding-bottom: 0;
-  }
-
-  &--home &__content {
-    padding-bottom: var(--space-6);
-  }
-
   &__bottom {
     position: relative;
     z-index: 1;
@@ -235,6 +248,17 @@ onMounted(() => {
       // Последнее на странице не прячется под плеером и меню
       padding-bottom: calc(var(--bottom-h, 140px) + var(--space-5));
     }
+  }
+
+  // На главной нижняя панель сохраняет своё место, а список прокручивается выше неё.
+  &--home &__main {
+    container-type: size;
+    margin-bottom: var(--bottom-h, 0px);
+    scroll-padding-bottom: 0;
+  }
+
+  &--home &__content {
+    padding-bottom: var(--space-6);
   }
 
   &__bottom {

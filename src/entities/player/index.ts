@@ -1,4 +1,5 @@
 export { usePlayer, type RepeatMode, type RadioSource, type AudioQuality } from './model/player'
+export { inlineControlsKey } from './model/inline-controls'
 export { useNowPlayingView } from './model/now-playing'
 export type { EngineKind } from './lib/types'
 export type { SpotifyStatus } from './lib/spotify-engine'

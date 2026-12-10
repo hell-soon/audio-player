@@ -8,6 +8,8 @@ import { ArtistLinks, TrackTitleLink } from '@/entities/track'
 import { formatDuration, useDocumentPip } from '@/shared/lib'
 import { UiCover, UiIconButton, UiSwap } from '@/shared/ui'
 
+const props = defineProps<{ dockHidden?: boolean }>()
+
 const p = usePlayer()
 const waveMessage = computed(() => p.waveStartStatus.value || p.waveError.value)
 /** Вперёд по очереди — новое название въезжает снизу, назад — сверху */
@@ -107,7 +109,8 @@ const engineLabel = computed(() => {
     v-if="p.current.value"
     ref="playerEl"
     class="player"
-    :class="{ 'is-remote': p.controlling.value, 'has-wave-message': waveMessage }"
+    :class="{ 'is-remote': p.controlling.value, 'has-wave-message': waveMessage, 'is-dock-hidden': props.dockHidden }"
+    :inert="props.dockHidden"
     role="region"
     aria-label="Плеер"
   >
@@ -139,7 +142,7 @@ const engineLabel = computed(() => {
         @touchcancel="onTouchEnd"
       >
         <button type="button" class="player__cover-btn" aria-label="Открыть «Сейчас играет»" @click.stop="view.show()">
-          <UiCover :src="p.current.value.coverUrl" :size="48" :fade="false" class="player__cover" :style="{ viewTransitionName: view.open.value ? 'none' : 'np-cover' }" />
+          <UiCover :src="p.current.value.coverUrl" :size="48" :fade="false" class="player__cover" :style="{ viewTransitionName: view.open.value || props.dockHidden ? 'none' : 'np-cover' }" />
         </button>
         <span class="player__meta">
           <!-- Смена трека: название «перелистывается» в сторону движения по очереди -->
@@ -184,7 +187,7 @@ const engineLabel = computed(() => {
       </UiIconButton>
     </div>
   </div>
-  <div v-else-if="waveMessage" class="player is-empty" role="region" aria-label="Плеер">
+  <div v-else-if="waveMessage" class="player is-empty" :class="{ 'is-dock-hidden': props.dockHidden }" :inert="props.dockHidden" role="region" aria-label="Плеер">
     <span class="player__wave" :class="{ 'is-error': p.waveError.value }" :role="p.waveError.value ? 'alert' : 'status'">{{ waveMessage }}</span>
   </div>
 </template>
@@ -218,6 +221,17 @@ const engineLabel = computed(() => {
     height: var(--mini-player-height);
     padding: 0 var(--space-2);
     border-radius: var(--radius-md);
+  }
+
+  transition: opacity var(--dur) var(--ease);
+
+  &.is-dock-hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 
   // Управляем другим устройством — акцентная полоска сверху, как в Spotify.
