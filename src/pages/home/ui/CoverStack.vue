@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { usePlayer } from '@/entities/player'
+import { useNowPlayingView, usePlayer } from '@/entities/player'
+import { TrackVideo } from '@/entities/track'
 import { coverOfSize, stableKeys, useTilt } from '@/shared/lib'
 import { UiCover } from '@/shared/ui'
 
 defineProps<{ coverIsSource: boolean }>()
 
-const { current, queue, index, playedQueueIndexes } = usePlayer()
+const { current, queue, index, isPlaying, playedQueueIndexes } = usePlayer()
+const view = useNowPlayingView()
 const art = ref<HTMLElement | null>(null)
 useTilt(art)
 
@@ -65,6 +67,7 @@ function releaseCoverSource(card: Element) {
           >
           <div class="cover-stack__frame" :class="{ 'np-cover-source': card.slot === 'current' && coverIsSource }">
             <UiCover :src="card.track.coverUrl" :size="360" rounded="md" :fade="false" />
+            <TrackVideo v-if="card.slot === 'current' && !view.open.value" :track="card.track" :playing="isPlaying" />
             <span v-if="card.slot === 'current' && card.track.coverUrl" class="cover-stack__glare" />
           </div>
         </div>
