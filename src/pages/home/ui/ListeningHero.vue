@@ -342,6 +342,7 @@ function closeWave() {
   &__anchor {
     @include focus-ring;
 
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-self: center;
@@ -349,11 +350,19 @@ function closeWave() {
     min-height: 32px;
     padding-inline: var(--space-2);
     border-radius: var(--radius-sm);
-    color: var(--listening-muted);
+    color: var(--c-text);
     font-size: var(--fs-sm);
+    font-weight: 500;
+
+    // Увеличиваем область нажатия до 44 px по высоте без сдвига соседних блоков.
+    &::before {
+      content: '';
+      position: absolute;
+      inset: calc(var(--space-3) / -2) calc(-1 * var(--space-2));
+    }
 
     @include hover {
-      color: var(--c-text);
+      text-decoration: underline;
     }
 
     svg {
