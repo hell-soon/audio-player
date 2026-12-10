@@ -4,6 +4,7 @@ import { LikeButton } from '@/features/like-track'
 import { PlayerControls, PlayerProgress, VolumeControl } from '@/features/player-controls'
 import { WaveSettings } from '@/features/start-wave'
 import { inlineControlsKey, useNowPlayingView, usePlayer } from '@/entities/player'
+import { TrackVideo } from '@/entities/track'
 import { coverOfSize, useTilt } from '@/shared/lib'
 import { UiButton, UiCover, UiIconButton } from '@/shared/ui'
 import UpcomingQueue from './UpcomingQueue.vue'
@@ -46,6 +47,7 @@ function closeWave() {
             >
             <div class="listening__frame" :class="{ 'np-cover-source': coverIsSource }">
               <UiCover :src="current.coverUrl" :size="360" rounded="md" :fade="false" />
+              <TrackVideo v-if="!view.open.value" :track="current" :playing="player.isPlaying.value" />
               <span v-if="current.coverUrl" class="listening__glare" />
             </div>
           </div>
