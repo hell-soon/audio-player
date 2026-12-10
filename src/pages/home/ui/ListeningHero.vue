@@ -18,6 +18,11 @@ useTilt(art)
 
 const waveOpen = ref(false)
 const waveToggle = ref<HTMLButtonElement | null>(null)
+const coverIsSource = computed(() => !view.open.value && inlineControls?.visible.value === true)
+
+function deactivatePanel(element: Element) {
+  if (element instanceof HTMLElement) element.inert = true
+}
 
 function closeWave() {
   waveOpen.value = false
@@ -43,7 +48,7 @@ const upcoming = computed(() => {
               class="listening__glow"
               alt=""
             >
-            <div class="listening__frame">
+            <div class="listening__frame" :class="{ 'np-cover-source': coverIsSource }">
               <UiCover :src="current.coverUrl" :size="360" rounded="md" :fade="false" />
               <span v-if="current.coverUrl" class="listening__glare" />
             </div>
@@ -94,34 +99,40 @@ const upcoming = computed(() => {
         </div>
       </div>
 
-      <section id="listening-panel" class="listening__queue" aria-labelledby="listening-queue">
-        <template v-if="waveOpen && canStartWave">
-          <UiButton variant="ghost" size="sm" class="listening__back" @click="closeWave">
-            <template #icon><ArrowLeft aria-hidden="true" /></template>
-            Назад к очереди
-          </UiButton>
-          <h2 id="listening-queue">Сменить волну</h2>
-          <WaveSettings :can-tune="canTuneWave" @started="closeWave" />
-        </template>
-        <template v-else>
-          <h2 id="listening-queue">Дальше</h2>
-          <ol v-if="upcoming.length">
-            <li v-for="(track, i) in upcoming" :key="`${track.uid}:${i}`">
-              <UiCover :src="track.coverUrl" :size="40" aria-hidden="true" />
-              <div class="listening__next">
-                <span>{{ track.title }}</span>
-                <span>{{ track.artists.join(', ') }}</span>
-              </div>
-            </li>
-          </ol>
-          <p v-else class="listening__empty">
-            {{ player.controlling.value ? 'Очередь недоступна на этом устройстве' : 'В очереди пока нет следующих треков' }}
-          </p>
-          <UiButton v-if="current" class="listening__open-queue" variant="ghost" size="sm" @click="view.showQueue()">
-            <template #icon><ListMusic aria-hidden="true" /></template>
-            Открыть очередь
-          </UiButton>
-        </template>
+      <section id="listening-panel" class="listening__queue" aria-label="Очередь и настройки волны">
+        <Transition name="listening-panel" @before-leave="deactivatePanel">
+          <div v-if="waveOpen && canStartWave" key="wave" class="listening__pane">
+            <div class="listening__pane-content">
+              <UiButton variant="ghost" size="sm" class="listening__back" @click="closeWave">
+                <template #icon><ArrowLeft aria-hidden="true" /></template>
+                Назад к очереди
+              </UiButton>
+              <h2>Сменить волну</h2>
+              <WaveSettings :can-tune="canTuneWave" @started="closeWave" />
+            </div>
+          </div>
+          <div v-else key="queue" class="listening__pane">
+            <div class="listening__pane-content">
+              <h2>Дальше</h2>
+              <ol v-if="upcoming.length">
+                <li v-for="(track, i) in upcoming" :key="`${track.uid}:${i}`">
+                  <UiCover :src="track.coverUrl" :size="40" aria-hidden="true" />
+                  <div class="listening__next">
+                    <span>{{ track.title }}</span>
+                    <span>{{ track.artists.join(', ') }}</span>
+                  </div>
+                </li>
+              </ol>
+              <p v-else class="listening__empty">
+                {{ player.controlling.value ? 'Очередь недоступна на этом устройстве' : 'В очереди пока нет следующих треков' }}
+              </p>
+              <UiButton v-if="current" class="listening__open-queue" variant="ghost" size="sm" @click="view.showQueue()">
+                <template #icon><ListMusic aria-hidden="true" /></template>
+                Открыть очередь
+              </UiButton>
+            </div>
+          </div>
+        </Transition>
       </section>
     </div>
 
@@ -317,10 +328,21 @@ const upcoming = computed(() => {
 
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
-    gap: var(--space-3);
     padding: var(--space-4);
     border-radius: var(--radius-lg);
+  }
+
+  &__pane {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  &__pane-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    min-height: 0;
+    gap: var(--space-3);
 
     h2 {
       font-size: var(--fs-lg);
@@ -413,9 +435,30 @@ const upcoming = computed(() => {
     }
 
     &__queue {
-      gap: var(--space-2);
       padding: var(--space-3);
     }
+
+    &__pane-content {
+      gap: var(--space-2);
+    }
+  }
+}
+.listening-panel-enter-active,
+.listening-panel-leave-active {
+  overflow: hidden;
+  transition: grid-template-rows var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+
+.listening-panel-enter-from,
+.listening-panel-leave-to {
+  grid-template-rows: minmax(0, 0fr);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .listening-panel-enter-active,
+  .listening-panel-leave-active {
+    transition-property: none;
   }
 }
 </style>
