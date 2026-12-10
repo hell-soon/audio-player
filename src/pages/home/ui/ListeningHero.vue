@@ -3,7 +3,7 @@ import { ArrowDown, ArrowLeft, ListMusic, Maximize2, Play, SlidersHorizontal } f
 import { PlayerControls, PlayerProgress } from '@/features/player-controls'
 import { WaveSettings } from '@/features/start-wave'
 import { inlineControlsKey, useNowPlayingView, usePlayer } from '@/entities/player'
-import { coverOfSize } from '@/shared/lib'
+import { coverOfSize, useTilt } from '@/shared/lib'
 import { UiButton, UiCover, UiIconButton } from '@/shared/ui'
 
 defineProps<{ canStartWave: boolean, canTuneWave: boolean }>()
@@ -13,6 +13,9 @@ const view = useNowPlayingView()
 const { current, duration, error, waveError, waveStartStatus } = player
 const inlineControls = inject(inlineControlsKey)
 const controlsEl = inlineControls?.element ?? ref<HTMLElement | null>(null)
+const art = ref<HTMLElement | null>(null)
+useTilt(art)
+
 const waveOpen = ref(false)
 const waveToggle = ref<HTMLButtonElement | null>(null)
 
@@ -32,14 +35,19 @@ const upcoming = computed(() => {
   <section class="listening" aria-labelledby="listening-title">
     <div class="listening__body">
       <div class="listening__track">
-        <div v-if="current" class="listening__art" aria-hidden="true">
-          <img
-            v-if="current.coverUrl"
-            :src="coverOfSize(current.coverUrl, 100)"
-            class="listening__glow"
-            alt=""
-          >
-          <UiCover :src="current.coverUrl" :size="360" rounded="md" :fade="false" />
+        <div v-if="current" ref="art" class="listening__art" aria-hidden="true">
+          <div class="listening__tilt">
+            <img
+              v-if="current.coverUrl"
+              :src="coverOfSize(current.coverUrl, 100)"
+              class="listening__glow"
+              alt=""
+            >
+            <div class="listening__frame">
+              <UiCover :src="current.coverUrl" :size="360" rounded="md" :fade="false" />
+              <span v-if="current.coverUrl" class="listening__glare" />
+            </div>
+          </div>
         </div>
         <div class="listening__detail">
           <p v-if="current" class="listening__source">
@@ -133,6 +141,7 @@ const upcoming = computed(() => {
   gap: var(--space-5);
   width: min(100%, 1360px);
   min-height: calc(100cqh - var(--content-top) - var(--space-4));
+  padding-bottom: var(--bottom-h, 0px);
   margin-inline: auto;
 
   &__body {
@@ -154,12 +163,23 @@ const upcoming = computed(() => {
   }
 
   &__art {
-    position: relative;
-    isolation: isolate;
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     width: min(100%, 360px);
     aspect-ratio: 1;
+    perspective: 1100px;
+  }
+
+  &__tilt {
+    position: relative;
+  }
+
+  &__frame {
+    position: relative;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100%;
+    overflow: hidden;
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-lg);
 
@@ -169,30 +189,32 @@ const upcoming = computed(() => {
     }
   }
 
-  // Как в «Сейчас играет»: под квадратом лежит размытая копия той же обложки.
-  &__glow {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: inherit;
-    filter: blur(32px) saturate(1.6);
-    transition-property: none;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    &__art:hover &__glow {
-      opacity: 0.8;
-    }
+  &__glow,
+  &__glare {
+    display: none;
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    &__tilt {
+      @include cover-tilt;
+    }
+
+    &__art:hover &__tilt {
+      transition-duration: 0.12s;
+    }
+
     &__glow {
-      transition: opacity var(--dur) var(--ease);
+      @include cover-glow;
+
+      display: block;
+      opacity: 0.75;
+      pointer-events: none;
+    }
+
+    &__glare {
+      @include cover-glare;
+
+      display: block;
     }
   }
 
