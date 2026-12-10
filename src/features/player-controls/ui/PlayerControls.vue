@@ -3,15 +3,14 @@ import { Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lu
 import { usePlayer } from '@/entities/player'
 import { UiIconButton, UiSpinner } from '@/shared/ui'
 
-/** Кнопки управления: используются в нижнем плеере и в полноэкранной карточке. */
-withDefaults(defineProps<{ size?: 'md' | 'lg', compact?: boolean, transportOnly?: boolean }>(), { size: 'md' })
+withDefaults(defineProps<{ size?: 'md' | 'lg', compact?: boolean }>(), { size: 'md' })
 const p = usePlayer()
 const repeatLabel = computed(() => ({ off: 'Повтор выключен', all: 'Повтор очереди', one: 'Повтор трека' })[p.repeat.value])
 </script>
 
 <template>
   <div class="controls" :class="`controls--${size}`">
-    <UiIconButton v-if="!compact && !transportOnly" label="Перемешать" shortcut="s" :active="p.shuffle.value" size="sm" @click="p.toggleShuffle()">
+    <UiIconButton v-if="!compact" label="Перемешать" shortcut="s" :active="p.shuffle.value" size="sm" @click="p.toggleShuffle()">
       <Shuffle />
     </UiIconButton>
     <UiIconButton v-if="!compact" label="Предыдущий" shortcut="shift+left" :size="size" class="controls__skip is-back" @click="p.previous()">
@@ -39,7 +38,7 @@ const repeatLabel = computed(() => ({ off: 'Повтор выключен', all:
     <UiIconButton label="Следующий" shortcut="shift+right" :size="size" class="controls__skip" @click="p.next()">
       <SkipForward />
     </UiIconButton>
-    <UiIconButton v-if="!compact && !transportOnly" :label="repeatLabel" shortcut="r" :active="p.repeat.value !== 'off'" size="sm" @click="p.cycleRepeat()">
+    <UiIconButton v-if="!compact" :label="repeatLabel" shortcut="r" :active="p.repeat.value !== 'off'" size="sm" @click="p.cycleRepeat()">
       <Repeat1 v-if="p.repeat.value === 'one'" />
       <Repeat v-else />
     </UiIconButton>
