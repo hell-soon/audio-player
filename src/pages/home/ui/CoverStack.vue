@@ -88,32 +88,55 @@ function releaseCoverSource(card: Element) {
 
   &__card {
     position: absolute;
-    inset: 50% 0 auto;
+    inset: 50% auto auto 50%;
     z-index: 3;
+    // Размер области карусели сохраняет положение текста и управления.
+    width: min(100%, 39cqh);
     aspect-ratio: 1;
-    transform: translateY(calc(-50% + var(--cover-shift, 0%))) scale(var(--cover-scale, 1));
-    opacity: var(--cover-opacity, 1);
+    transform: translate(
+      calc(-50% + var(--cover-x, 0%)),
+      calc(-50% + var(--cover-y, 0%))
+    ) scale(var(--cover-scale, 1));
+    opacity: 1;
     perspective: 1100px;
     transition: transform 0.42s var(--ease), opacity 0.42s var(--ease);
 
-    &[data-slot='next'],
-    &[data-slot='previous'] {
-      --cover-scale: 0.74;
-      --cover-opacity: 0.88;
+    &[data-slot='next'] {
+      --cover-x: -17%;
+      --cover-y: -74%;
+      --cover-scale: 0.33;
       z-index: 2;
     }
 
-    &[data-slot='later'],
-    &[data-slot='earlier'] {
-      --cover-scale: 0.54;
-      --cover-opacity: 0.7;
+    &[data-slot='later'] {
+      --cover-x: -24%;
+      --cover-y: -98%;
+      --cover-scale: 0.25;
       z-index: 1;
     }
 
-    &[data-slot='next'] { --cover-shift: -38%; }
-    &[data-slot='later'] { --cover-shift: -60%; }
-    &[data-slot='previous'] { --cover-shift: 38%; }
-    &[data-slot='earlier'] { --cover-shift: 60%; }
+    &[data-slot='previous'] {
+      --cover-y: 71%;
+      --cover-scale: 0.30;
+      z-index: 2;
+    }
+
+    &[data-slot='earlier'] {
+      --cover-y: 102%;
+      --cover-scale: 0.23;
+      z-index: 1;
+    }
+
+    @include down(md) {
+      width: 82%;
+    }
+
+    @container (max-height: 620px) or (max-width: 360px) or ((min-width: 768px) and (max-height: 720px)) {
+      &[data-slot='later'],
+      &[data-slot='earlier'] {
+        display: none;
+      }
+    }
   }
 
   &__tilt,
