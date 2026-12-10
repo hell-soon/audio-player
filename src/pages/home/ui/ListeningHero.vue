@@ -140,7 +140,8 @@ const upcoming = computed(() => {
   grid-template-rows: 1fr auto;
   gap: var(--space-5);
   width: min(100%, 1360px);
-  min-height: calc(100cqh - var(--bottom-h, 0px) - var(--content-top) - var(--space-4));
+  min-height: calc(100cqh - var(--content-top) - var(--space-4));
+  padding-bottom: var(--bottom-h, 0px);
   margin-inline: auto;
 
   &__body {
