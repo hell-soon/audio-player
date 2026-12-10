@@ -85,10 +85,6 @@ function releaseCoverSource(card: Element) {
   isolation: isolate;
   overflow-anchor: none;
 
-  @include down(md) {
-    width: min(100%, clamp(120px, 43cqw, 210px));
-  }
-
   &__card {
     position: absolute;
     inset: 50% auto auto 50%;
@@ -128,10 +124,6 @@ function releaseCoverSource(card: Element) {
       --cover-y: 102%;
       --cover-scale: 0.23;
       z-index: 1;
-    }
-
-    @include down(md) {
-      width: 82%;
     }
 
     @container (max-height: 620px) or (max-width: 360px) or ((min-width: 768px) and (max-height: 720px)) {
@@ -185,6 +177,50 @@ function releaseCoverSource(card: Element) {
 
       display: block;
       border-radius: inherit;
+    }
+  }
+
+  @include down(md) {
+    // Выступ за край активной обложки: модуль сдвига + половина масштаба − 0.5.
+    --cover-overhang-top: 0;
+    --cover-overhang-bottom: 0;
+    --cover-height-factor: calc(1 + var(--cover-overhang-top) + var(--cover-overhang-bottom));
+
+    width: min(100%, clamp(168px, 56cqw, 245px), 38cqh);
+    aspect-ratio: 1;
+
+    &:has(> [data-slot='next']:not(.cover-stack-leave-active)) {
+      --cover-overhang-top: 0.405;
+    }
+
+    &:has(> [data-slot='previous']:not(.cover-stack-leave-active)) {
+      --cover-overhang-bottom: 0.36;
+    }
+
+    @container (width > 400px) and (height > 740px) {
+      &:has(> [data-slot='later']:not(.cover-stack-leave-active)) {
+        --cover-overhang-top: 0.605;
+      }
+
+      &:has(> [data-slot='earlier']:not(.cover-stack-leave-active)) {
+        --cover-overhang-bottom: 0.635;
+      }
+    }
+
+    &__card {
+      // Весь набор вписывается в квадрат. При смене слотов управление остаётся на месте.
+      inset-block-start: calc(
+        50% + 50% * (var(--cover-overhang-top) - var(--cover-overhang-bottom)) / var(--cover-height-factor)
+      );
+      width: calc(100% / var(--cover-height-factor));
+      transition-property: transform, opacity, inset-block-start, width;
+
+      @container (max-width: 400px) or (max-height: 740px) {
+        &[data-slot='later'],
+        &[data-slot='earlier'] {
+          display: none;
+        }
+      }
     }
   }
 }

@@ -73,7 +73,7 @@ watch(upcoming, (rows, previous) => {
 </script>
 
 <template>
-  <div ref="preview" class="upcoming" tabindex="-1">
+  <div ref="preview" class="upcoming" :class="{ 'upcoming--empty': !upcoming.length }" tabindex="-1">
     <TransitionGroup tag="ol" name="upcoming-row" class="upcoming__list" @before-leave="leaveRow">
       <li
         v-for="row in upcoming"
@@ -128,6 +128,12 @@ watch(upcoming, (rows, previous) => {
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   min-block-size: calc(3 * var(--row-height) + 2 * var(--space-2));
+
+  @include down(md) {
+    &--empty {
+      min-block-size: 0;
+    }
+  }
 
   &__list {
     position: relative;

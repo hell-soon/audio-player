@@ -19,6 +19,7 @@ const controlsEl = inlineControls?.element ?? ref<HTMLElement | null>(null)
 const waveOpen = ref(false)
 const waveToggle = ref<HTMLButtonElement | null>(null)
 const coverIsSource = computed(() => !view.open.value && inlineControls?.visible.value === true)
+const hasUpcoming = computed(() => player.queue.value.length > player.index.value + 1)
 
 function deactivatePanel(element: Element) {
   if (element instanceof HTMLElement) element.inert = true
@@ -98,7 +99,14 @@ function closeWave() {
             <div class="listening__pane-content">
               <h2>Дальше</h2>
               <UpcomingQueue />
-              <UiButton v-if="current" class="listening__open-queue" variant="ghost" size="sm" @click="view.showQueue()">
+              <UiButton
+                v-if="current"
+                class="listening__open-queue"
+                :class="{ 'listening__open-queue--empty': !hasUpcoming }"
+                variant="ghost"
+                size="sm"
+                @click="view.showQueue()"
+              >
                 <template #icon><ListMusic aria-hidden="true" /></template>
                 Открыть очередь
               </UiButton>
@@ -319,6 +327,10 @@ function closeWave() {
 
     &__body {
       gap: var(--space-4);
+
+      &:has(.listening__art) {
+        align-content: start;
+      }
     }
 
     &__track:has(.listening__art) {
@@ -331,6 +343,10 @@ function closeWave() {
 
     &__pane-content {
       gap: var(--space-2);
+    }
+
+    &__open-queue--empty {
+      display: none;
     }
   }
 }
