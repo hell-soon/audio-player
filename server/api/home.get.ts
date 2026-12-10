@@ -35,9 +35,8 @@ async function buildFeed(event: Parameters<typeof requireUserId>[0], userId: str
   }
 
   const canPersonal = s && scopesOk
-  const [personal, stations, chart, spotifyRecent, spotifyTop, spotifyArtists, spotifyPlaylists] = await Promise.all([
+  const [personal, chart, spotifyRecent, spotifyTop, spotifyArtists, spotifyPlaylists] = await Promise.all([
     y ? settle(() => yandexPersonalPlaylists(event), [] as PlaylistInfo[], 'yandex personal') : [],
-    y ? settle(() => yandexStations(event), [] as StationInfo[], 'yandex stations') : [],
     y ? settle(() => yandexChart(event), [] as Track[], 'yandex chart') : [],
     canPersonal ? settle(() => spotifyRecentlyPlayed(event), [] as Track[], 'spotify recent', true) : [],
     canPersonal ? settle(() => spotifyTopTracks(event), [] as Track[], 'spotify top', true) : [],
@@ -48,7 +47,6 @@ async function buildFeed(event: Parameters<typeof requireUserId>[0], userId: str
   return {
     connections: { yandex: y, spotify: s },
     personal,
-    stations,
     chart,
     recent: spotifyRecent,
     spotifyTop,

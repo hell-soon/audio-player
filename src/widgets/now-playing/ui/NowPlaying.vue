@@ -29,8 +29,8 @@ const view = useNowPlayingView()
 const route = useRoute()
 
 // Вкладки под управлением: подписанные, а не иконки, которые приходится угадывать
-type Panel = 'queue' | 'similar' | 'about'
-const panel = ref<Panel>('queue')
+const { panel } = view
+type Panel = typeof panel.value
 const music = useMusicServices()
 const TABS = computed(() => [
   // Счётчик — у вкладки; отдельного заголовка «Далее» над списком больше нет

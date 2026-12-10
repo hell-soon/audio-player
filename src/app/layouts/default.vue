@@ -128,7 +128,7 @@ onMounted(() => {
 
 <template>
   <div ref="shellEl" class="shell" :class="{ 'shell--home': route.path === '/' }">
-    <AmbientBackdrop class="shell__ambient" />
+    <AmbientBackdrop :home="route.path === '/'" />
     <AppSidebar class="shell__rail" />
     <main ref="mainEl" class="shell__main">
       <div ref="contentEl" class="shell__content" @animationend.self="contentEl?.classList.remove('is-entering')">
@@ -162,14 +162,6 @@ onMounted(() => {
   gap: var(--space-3);
   padding: var(--space-3);
 
-  &--home {
-    background: var(--c-bg);
-
-    .shell__ambient {
-      opacity: 0.18;
-    }
-  }
-
   // Плеер (и на телефоне — меню) «парят» поверх страницы: она прокручивается под ними, сквозь стекло видно
   // содержимое — как в iOS. Отступ снизу у содержимого = высота плеера и меню (--bottom-h).
   @include down(md) {
@@ -181,6 +173,17 @@ onMounted(() => {
   // Над эмбиент-фоном (он fixed, z-index 0).
   &__rail,
   &__main,
+  // На главной нижняя панель сохраняет своё место, а список прокручивается выше неё.
+  &--home &__main {
+    container-type: size;
+    margin-bottom: var(--bottom-h, 0px);
+    scroll-padding-bottom: 0;
+  }
+
+  &--home &__content {
+    padding-bottom: var(--space-6);
+  }
+
   &__bottom {
     position: relative;
     z-index: 1;
@@ -220,13 +223,15 @@ onMounted(() => {
 
     max-width: 1800px;
     margin: 0 auto;
-    padding: var(--space-6) var(--space-5) var(--space-7);
+    --content-top: var(--space-6);
+    padding: var(--content-top) var(--space-5) var(--space-7);
     // Последнее на странице не прячется под плеером
     padding-bottom: calc(var(--bottom-h, 0px) + var(--space-6));
 
     @include down(md) {
       padding: var(--space-5) var(--space-4) var(--space-6);
-      padding-top: calc(var(--space-5) + env(safe-area-inset-top));
+      --content-top: calc(var(--space-5) + env(safe-area-inset-top));
+      padding-top: var(--content-top);
       // Последнее на странице не прячется под плеером и меню
       padding-bottom: calc(var(--bottom-h, 140px) + var(--space-5));
     }

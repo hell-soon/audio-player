@@ -10,6 +10,7 @@
  * открытие стартовало с заметным рывком. Где API нет или включено «уменьшить движение» — тоже CSS-шторка.
  */
 const open = ref(false)
+const panel = ref<'queue' | 'similar' | 'about'>('queue')
 /** Идёт View Transition — карточка не играет свою CSS-анимацию шторки, чтобы не мешать */
 const morphing = ref(false)
 
@@ -59,6 +60,11 @@ function set(value: boolean, animate: boolean) {
 export function useNowPlayingView() {
   return {
     open,
+    panel,
+    showQueue: () => {
+      panel.value = 'queue'
+      set(true, true)
+    },
     morphing,
     show: (animate = true) => set(true, animate),
     /** animate=false — при уходе со страницы: у Nuxt свой переход, второй его оборвал бы */

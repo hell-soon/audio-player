@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import { RefreshCw, Settings } from 'lucide-vue-next'
 import { IncomingShares } from '@/features/share-with-friend'
-import { ArtistRadioRow, BlendTiles, StationChips, WaveCard } from '@/features/start-wave'
+import { ArtistRadioRow, BlendTiles } from '@/features/start-wave'
 import { FriendAvatar, useFriends } from '@/entities/friend'
 import { usePlayer } from '@/entities/player'
 import { PlaylistCard, useLikedCovers, useLikes, usePlaylists } from '@/entities/library'
 import { useMusicServices } from '@/entities/preferences'
 import { AlbumCard } from '@/entities/album'
 import { TrackList } from '@/widgets/track-list'
-import { GenreTile, useGenres } from '@/entities/station'
 import { TrackShelf } from '@/widgets/track-shelf'
 import { genreLabel, plural, useCachedFetch } from '@/shared/lib'
 import { UiButton, UiIconButton } from '@/shared/ui'
+import ListeningHero from './ListeningHero.vue'
 
-const { user } = useUserSession()
 const { data: playlists } = usePlaylists()
 const likes = useLikes()
 // «Только Spotify»: подбор музыки (волна, станции) работает через Яндекс — такие блоки не показываем
@@ -56,21 +55,12 @@ const { data: similar } = useAsyncData(
   { default: () => [] as Track[], watch: [() => seed.value?.uid], lazy: true, server: false },
 )
 
-const greeting = computed(() => {
-  const h = new Date().getHours()
-  const g = h < 6 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
-  const name = user.value?.name?.split(' ')[0]
-  return name ? `${g}, ${name}` : g
-})
-
 const count = (n: number) => `${n} ${plural(n, ['трек', 'трека', 'треков'])}`
 const spotifyOwn = computed(() => f.value?.spotifyPlaylists.filter(p => p.owned) ?? [])
 const loading = computed(() => status.value === 'pending' && !f.value)
 
 // «Открытия недели» подбираются и без Яндекса (Last.fm Similar от Spotify) — показываем все миксы.
 const mixes = computed(() => f.value?.mixes ?? [])
-// «Жанры дня»: 8 станций Яндекса (каждый день другие) — плитка открывает плейлист станции
-const { data: genres } = useGenres(music.hasYandex.value)
 const showOwn = computed(() => !(f.value?.personal.length || mixes.value.length))
 const showMore = ref(false)
 
@@ -93,19 +83,17 @@ const { data: likedCovers } = useLikedCovers()
 
 <template>
   <div class="home">
-    <header class="home__head">
-      <h1 class="home__greeting">
-        {{ greeting }}
-      </h1>
+    <ListeningHero
+      :can-start-wave="!!(f?.connections.yandex || f?.connections.spotify)"
+      :can-tune-wave="!!f?.connections.yandex && music.hasYandex.value"
+    />
+
+    <header id="home-collections" class="home__head" tabindex="-1">
+      <h2 class="home__heading">Подборки</h2>
       <UiIconButton label="Обновить подборки" variant="filled" size="sm" :disabled="refreshing" @click="refreshFeed">
         <RefreshCw :class="{ spin: refreshing }" />
       </UiIconButton>
     </header>
-
-    <!-- Без Яндекса волны нет — вместо неактивной карточки ниже один понятный блок «Подключите» -->
-    <WaveCard v-if="!f || f.connections.yandex || f.connections.spotify" :disabled="!f" />
-    <!-- Станции — та же «волна», только по жанру/настроению: сразу под ней, без отдельного заголовка -->
-    <StationChips v-if="f?.stations.length" :stations="f.stations" class="home__stations" />
 
     <section v-if="listening.length" class="home__section">
       <h2 class="home__heading">
@@ -188,16 +176,6 @@ const { data: likedCovers } = useLikedCovers()
         <BlendTiles :limit="8" compact />
       </section>
     </div>
-
-    <section v-if="music.hasYandex.value && f?.connections.yandex && genres?.daily.length" class="home__section">
-      <h2 class="home__heading">
-        Жанры дня
-        <NuxtLink to="/genres" class="home__more-link">Все жанры →</NuxtLink>
-      </h2>
-      <div class="home__genres">
-        <GenreTile v-for="s in genres.daily" :key="s.id" :station="s" />
-      </div>
-    </section>
 
     <section v-if="f && !f.connections.yandex && music.hasYandex.value" class="home__hint">
       <div>
@@ -301,17 +279,7 @@ const { data: likedCovers } = useLikedCovers()
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
-    margin-bottom: calc(var(--space-2) * -1);
-  }
-
-  &__greeting {
-    font-size: var(--fs-2xl);
-    font-weight: 800;
-    letter-spacing: -0.02em;
-
-    @include down(md) {
-      font-size: var(--fs-xl);
-    }
+    scroll-margin-top: calc(var(--space-4) + env(safe-area-inset-top));
   }
 
   &__section {
@@ -332,35 +300,6 @@ const { data: likedCovers } = useLikedCovers()
     @include hover {
       color: var(--c-text);
     }
-  }
-
-  // Жанры дня: сетка плиток на компьютере, горизонтальная лента на телефоне
-  &__genres {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: var(--space-3);
-
-    @include down(md) {
-      grid-template-columns: none;
-      grid-auto-columns: 42%;
-      grid-auto-flow: column;
-      overflow-x: auto;
-      margin: 0 calc(var(--space-4) * -1);
-      padding: 0 var(--space-4) var(--space-1);
-      scroll-snap-type: x mandatory;
-      scroll-padding-inline: var(--space-4);
-      scrollbar-width: none;
-
-      > * {
-        scroll-snap-align: start;
-      }
-    }
-  }
-
-  &__stations {
-    margin-top: calc(var(--space-3) - var(--space-6));
-    --station-tint: var(--c-surface-active);
-    --station-icon-color: var(--c-text);
   }
 
   &__show-more {

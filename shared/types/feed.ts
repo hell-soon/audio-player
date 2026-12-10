@@ -52,7 +52,6 @@ export interface HomeFeed {
   /** «Микс дня» и «Открытия недели» (собираются при первом открытии) */
   mixes: MixInfo[]
   personal: PlaylistInfo[]
-  stations: StationInfo[]
   chart: Track[]
   recent: Track[]
   spotifyTop: Track[]
