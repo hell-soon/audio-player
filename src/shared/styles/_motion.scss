@@ -41,6 +41,11 @@
   view-transition-name: none !important;
 }
 
+// Обложка на главной находится внутри страницы, но участвует в перелёте вместо скрытого мини-плеера.
+:root[data-vt^='np-'] .shell__main .np-cover-source {
+  view-transition-name: np-cover !important;
+}
+
 :root[data-vt^='np-'] {
   // Страница под карточкой не меняется — без затухания (иначе мерцает)
   &::view-transition-old(root),

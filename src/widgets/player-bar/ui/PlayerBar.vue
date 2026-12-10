@@ -223,15 +223,20 @@ const engineLabel = computed(() => {
     border-radius: var(--radius-md);
   }
 
-  transition: opacity var(--dur) var(--ease);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
 
   &.is-dock-hidden {
     opacity: 0;
+    transform: translateY(var(--space-5));
     pointer-events: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+
+    &.is-dock-hidden {
+      transform: none;
+    }
   }
 
   // Управляем другим устройством — акцентная полоска сверху, как в Spotify.

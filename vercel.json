@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "agent/home-playback-controls": false,
-      "agent/home-glass-tilt": false
+      "agent/home-glass-tilt": false,
+      "agent/home-player-motion": false
     }
   }
 }
