@@ -28,11 +28,12 @@ const route = useRoute()
 const mainEl = ref<HTMLElement | null>(null)
 const inlineControlsEl = ref<HTMLElement | null>(null)
 const inlineControlsVisible = ref(true)
+const bottomHeight = ref(0)
 provide(inlineControlsKey, { element: inlineControlsEl, visible: inlineControlsVisible })
 const home = computed(() => route.path === '/')
 
 if (import.meta.client) {
-  watch([mainEl, inlineControlsEl], ([main, controls], _previous, onCleanup) => {
+  watch([mainEl, inlineControlsEl, bottomHeight], ([main, controls, height], _previous, onCleanup) => {
     if (!main || !controls) {
       inlineControlsVisible.value = true
       return
@@ -44,7 +45,7 @@ if (import.meta.client) {
       const { intersectionRatio } = entry
       if (intersectionRatio <= 0.05) inlineControlsVisible.value = false
       else if (intersectionRatio >= 0.25) inlineControlsVisible.value = true
-    }, { root: main, threshold: [0.05, 0.25] })
+    }, { root: main, rootMargin: `0px 0px -${height}px 0px`, threshold: [0.05, 0.25] })
     observer.observe(controls)
     onCleanup(() => observer.disconnect())
   }, { flush: 'post' })
@@ -55,7 +56,10 @@ const bottomEl = ref<HTMLElement | null>(null)
 const shellEl = ref<HTMLElement | null>(null)
 let bottomRo: ResizeObserver | undefined
 onMounted(() => {
-  bottomRo = new ResizeObserver(() => shellEl.value?.style.setProperty('--bottom-h', `${bottomEl.value?.offsetHeight ?? 0}px`))
+  bottomRo = new ResizeObserver(() => {
+    bottomHeight.value = bottomEl.value?.offsetHeight ?? 0
+    shellEl.value?.style.setProperty('--bottom-h', `${bottomHeight.value}px`)
+  })
   if (bottomEl.value) bottomRo.observe(bottomEl.value)
 })
 onBeforeUnmount(() => bottomRo?.disconnect())
@@ -250,15 +254,8 @@ onMounted(() => {
     }
   }
 
-  // На главной нижняя панель сохраняет своё место, а список прокручивается выше неё.
   &--home &__main {
     container-type: size;
-    margin-bottom: var(--bottom-h, 0px);
-    scroll-padding-bottom: 0;
-  }
-
-  &--home &__content {
-    padding-bottom: var(--space-6);
   }
 
   &__bottom {

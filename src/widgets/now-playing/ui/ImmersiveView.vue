@@ -237,9 +237,7 @@ const flipped = useState('np:flipped', () => false)
   &__tilt {
     position: relative;
     width: 100%;
-    transform: rotateX(var(--tilt-rx, 0deg)) rotateY(var(--tilt-ry, 0deg));
-    transform-style: preserve-3d;
-    transition: transform 0.6s var(--ease);
+    @include cover-tilt;
   }
 
   // Пока курсор двигается — следуем быстро, после ухода — плавно возвращаемся
@@ -254,34 +252,17 @@ const flipped = useState('np:flipped', () => false)
   }
 
   &__glow {
-    position: absolute;
-    inset: 8% 6% -6%;
-    width: 88%;
-    height: 98%;
-    object-fit: cover;
-    border-radius: var(--radius-lg);
-    filter: blur(40px) saturate(1.6);
+    @include cover-glow;
+
     opacity: 0.7;
-    transform: translate3d(calc(var(--tilt-x, 0) * -18px), calc(var(--tilt-y, 0) * -18px), -40px);
-    transition: transform 0.6s var(--ease), border-radius 0.6s var(--ease);
     pointer-events: none;
   }
 
   // Блик: светлое пятно под курсором поверх обложки
   &__glare {
-    position: absolute;
-    inset: 0;
+    @include cover-glare;
+
     z-index: 1;
-    background: radial-gradient(
-      circle at var(--tilt-gx, 50%) var(--tilt-gy, 50%),
-      rgb(255 255 255 / 0.35),
-      rgb(255 255 255 / 0.08) 35%,
-      transparent 65%
-    );
-    mix-blend-mode: soft-light;
-    opacity: var(--tilt-active, 0);
-    transition: opacity 0.4s var(--ease);
-    pointer-events: none;
   }
 
   &__flip {
