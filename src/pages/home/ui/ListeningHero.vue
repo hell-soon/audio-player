@@ -4,6 +4,7 @@ import { LikeButton } from '@/features/like-track'
 import { PlayerControls, PlayerProgress, VolumeControl } from '@/features/player-controls'
 import { WaveSettings } from '@/features/start-wave'
 import { inlineControlsKey, useNowPlayingView, usePlayer } from '@/entities/player'
+import { ArtistLinks, TrackTitleLink } from '@/entities/track'
 import { UiButton, UiIconButton } from '@/shared/ui'
 import CoverStack from './CoverStack.vue'
 import UpcomingQueue from './UpcomingQueue.vue'
@@ -40,8 +41,13 @@ function closeWave() {
           <p v-if="current" class="listening__source">
             {{ current.source === 'spotify' ? 'Spotify' : 'Яндекс Музыка' }}
           </p>
-          <h1 id="listening-title" class="listening__title">{{ current?.title ?? 'Моя волна' }}</h1>
-          <p v-if="current?.artists.length" class="listening__artist">{{ current.artists.join(', ') }}</p>
+          <h1 id="listening-title" class="listening__title">
+            <TrackTitleLink v-if="current" :track="current" />
+            <template v-else>Моя волна</template>
+          </h1>
+          <p v-if="current?.artists.length" class="listening__artist">
+            <ArtistLinks :track="current" />
+          </p>
           <div v-if="current" ref="controlsEl" class="listening__playback" :inert="inlineControls?.visible.value === false">
             <PlayerProgress v-if="duration > 0" stacked class="listening__timing" />
             <PlayerControls class="listening__transport" />
