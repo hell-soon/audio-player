@@ -42,7 +42,7 @@ function closeWave() {
             {{ current.source === 'spotify' ? 'Spotify' : 'Яндекс Музыка' }}
           </p>
           <h1 id="listening-title" class="listening__title">
-            <TrackTitleLink v-if="current" :track="current" />
+            <TrackTitleLink v-if="current" :track="current" :title="current.title" class="listening__track-title" />
             <template v-else>Моя волна</template>
           </h1>
           <p v-if="current?.artists.length" class="listening__artist">
@@ -176,6 +176,17 @@ function closeWave() {
     letter-spacing: -0.04em;
     line-height: 1.07;
     overflow-wrap: anywhere;
+
+    &:has(> .listening__track-title) {
+      min-block-size: 2lh;
+    }
+  }
+
+  &__track-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   &__artist {
