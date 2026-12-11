@@ -82,7 +82,9 @@ function leaveRow(el: Element) {
 
 <style lang="scss" scoped>
 .upcoming {
-  --row-height: 40px;
+  --cover-size: 40px;
+  --row-padding-block: calc(var(--space-3) / 2);
+  --row-height: calc(var(--cover-size) + 2 * var(--row-padding-block));
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -111,7 +113,8 @@ function leaveRow(el: Element) {
     align-items: center;
     gap: var(--space-1);
     min-block-size: var(--row-height);
-    border-radius: var(--radius-sm);
+    padding: var(--row-padding-block) var(--space-2);
+    border-radius: var(--radius-md);
 
     &:focus-within {
       background: var(--c-surface-hover);
@@ -124,6 +127,7 @@ function leaveRow(el: Element) {
 
   &__cover {
     position: absolute;
+    inset-inline-start: var(--space-2);
     align-self: center;
     pointer-events: none;
   }
@@ -137,8 +141,8 @@ function leaveRow(el: Element) {
     align-content: center;
     flex: 1;
     min-width: 0;
-    min-block-size: var(--row-height);
-    padding-inline: calc(var(--row-height) + var(--space-3)) var(--space-1);
+    min-block-size: var(--cover-size);
+    padding-inline: calc(var(--cover-size) + var(--space-3)) var(--space-1);
     border-radius: var(--radius-sm);
     font-size: var(--fs-sm);
     text-align: start;
