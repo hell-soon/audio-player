@@ -3,11 +3,8 @@
 // ---------- Переходы между страницами (см. app/plugins/page-transition.client.ts) ----------
 :root[data-vt='forward'],
 :root[data-vt='back'] {
-  // Меню, плеер и фон одинаковы до и после — без затухания, чтобы не мигали
-  &::view-transition-old(root),
-  &::view-transition-new(root) {
-    animation: none;
-  }
+  // Фон, меню и плеер остаются живыми под снимками содержимого страницы.
+  view-transition-name: none;
 
   &::view-transition-old(page) {
     animation: vt-page-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
