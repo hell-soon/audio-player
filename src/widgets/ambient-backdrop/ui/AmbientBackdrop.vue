@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { usePlayer } from '@/entities/player'
-import { coverAccent, coverOfSize, useLoadedSrc } from '@/shared/lib'
+import { coverAccent, coverOfSize, coverPalette, useLoadedSrc } from '@/shared/lib'
 
 const props = defineProps<{ cover?: string, home?: boolean }>()
 const player = usePlayer()
@@ -12,13 +12,14 @@ interface HomeLayer {
   url?: string
   src?: string
   ready: boolean
+  colors?: [string, string]
 }
 
 const homeLayers = ref<HomeLayer[]>([])
 let homeLayerId = 0
 
 if (import.meta.client) {
-  watch([() => props.home, coverUrl], ([home, url]) => {
+  watch([() => props.home, coverUrl], async ([home, url]) => {
     homeLayers.value = home ? homeLayers.value.filter(layer => layer.ready) : []
     if (!home || homeLayers.value.at(-1)?.url === url) return
 
@@ -28,6 +29,14 @@ if (import.meta.client) {
       src: coverOfSize(url, 100),
       ready: !url,
     })
+
+    const layer = homeLayers.value.at(-1)
+    if (!url || !layer) return
+    const [coverColor, textColor] = await coverPalette(url).catch(() => [])
+    // Палитра не задерживает обложку. Ответ от уже сменившегося трека не меняет фон.
+    if (coverColor && textColor && layer === homeLayers.value.at(-1)) {
+      layer.colors = [coverColor, textColor]
+    }
   }, { immediate: true })
 }
 
@@ -100,6 +109,16 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
             @load="showHomeCover(layer, $event)"
             @error="onHomeCoverError(layer)"
           >
+          <Transition name="ambient-home">
+            <div
+              v-if="layer.src && layer.colors"
+              class="ambient__drift"
+              :style="{ '--drift-cover': layer.colors[0], '--drift-text': layer.colors[1] }"
+            >
+              <div class="ambient__spot ambient__spot--cover" />
+              <div class="ambient__spot ambient__spot--text" />
+            </div>
+          </Transition>
           <div v-if="layer.src" class="ambient__veil" />
         </div>
       </Transition>
@@ -149,6 +168,49 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
       radial-gradient(45% 40% at 60% 95%, var(--c-accent-soft), transparent 70%);
   }
 
+  &__drift {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+
+    @media (prefers-reduced-motion: reduce) {
+      display: none;
+    }
+  }
+
+  // Мягкие края рисует градиент, в цикле двигается только transform.
+  &__spot {
+    position: absolute;
+    width: clamp(480px, 81%, 1200px);
+    height: clamp(360px, 77%, 840px);
+    background: radial-gradient(ellipse closest-side, var(--spot-color), transparent);
+    will-change: transform;
+
+    &--cover {
+      left: 28%;
+      top: 31%;
+      --spot-color: color-mix(in srgb, var(--drift-cover) 83%, transparent);
+      animation: ambient-cover-drift 26s ease-in-out infinite;
+    }
+
+    &--text {
+      left: 57%;
+      top: 37%;
+      --spot-color: color-mix(in srgb, color-mix(in srgb, var(--drift-text) 61%, var(--c-bg)) 72%, transparent);
+      animation: ambient-text-drift 30s ease-in-out infinite;
+    }
+
+    @include down(md) {
+      &--cover { left: 42%; top: 23%; }
+      &--text { left: 62%; top: 43%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      will-change: auto;
+    }
+  }
+
   // Картинка вчетверо меньше с размытием 22px, растянутая ×4 — выглядит как blur(90px) на весь экран,
   // а считается в разы дешевле (заметно на телефонах при смене трека). Отдельный слой — не тормозит прокрутку.
   &__image {
@@ -170,6 +232,18 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
     inset: 0;
     background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--c-bg) 55%, transparent) 55%, var(--c-bg) 100%);
   }
+}
+
+@keyframes ambient-cover-drift {
+  0%, 100% { transform: translate(-59%, -53%); }
+  36% { transform: translate(-39%, -62%); }
+  72% { transform: translate(-44%, -35%); }
+}
+
+@keyframes ambient-text-drift {
+  0%, 100% { transform: translate(-42%, -41%); }
+  31% { transform: translate(-54%, -61%); }
+  69% { transform: translate(-65%, -41%); }
 }
 
 .ambient-home-enter-active {
