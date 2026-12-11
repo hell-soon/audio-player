@@ -17,14 +17,20 @@ export default defineNuxtPlugin((nuxtApp) => {
   })
 
   let back = false
+  let activeTransition: ViewTransition | undefined
   window.addEventListener('popstate', () => (back = true))
   nuxtApp.hook('page:view-transition:start', (t) => {
+    activeTransition = t
     const root = document.documentElement
     root.dataset.vt = back ? 'back' : 'forward'
     back = false
-    t.finished.finally(() => {
+    const clear = () => {
+      // Прерванный переход может завершиться уже после запуска следующего.
+      if (activeTransition !== t) return
+      activeTransition = undefined
       delete root.dataset.vt
-    })
+    }
+    void t.finished.then(clear, clear)
   })
   // Переход без View Transition — сбрасываем флаг
   router.afterEach(() => setTimeout(() => (back = false), 0))
