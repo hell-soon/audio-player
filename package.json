@@ -1,6 +1,6 @@
 {
   "name": "audio-web",
-  "version": "1.4.17",
+  "version": "1.4.16",
   "type": "module",
   "private": true,
   "scripts": {
