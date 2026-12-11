@@ -1,21 +1,56 @@
 <script setup lang="ts">
 import { usePlayer } from '@/entities/player'
-import { coverAccent, coverOfSize, coverPalette, useLoadedSrc } from '@/shared/lib'
+import { coverAccent, coverOfSize, useLoadedSrc } from '@/shared/lib'
 
 const props = defineProps<{ cover?: string, home?: boolean }>()
 const player = usePlayer()
 const coverUrl = computed(() => props.cover ?? player.current.value?.coverUrl)
 // На внутренних страницах фон по-прежнему рисуется из маленькой размытой обложки.
 const src = useLoadedSrc(() => props.home ? undefined : coverOfSize(coverUrl.value, 100))
-const homePalette = shallowRef<string[]>([])
+interface HomeLayer {
+  id: number
+  url?: string
+  src?: string
+  ready: boolean
+}
+
+const homeLayers = ref<HomeLayer[]>([])
+let homeLayerId = 0
 
 if (import.meta.client) {
-  watch(() => props.home ? coverUrl.value : undefined, async (url, _previous, onCleanup) => {
-    let cancelled = false
-    onCleanup(() => { cancelled = true })
-    const colors = url ? await coverPalette(url).catch(() => []) : []
-    if (!cancelled) homePalette.value = colors
+  watch([() => props.home, coverUrl], ([home, url]) => {
+    homeLayers.value = home ? homeLayers.value.filter(layer => layer.ready) : []
+    if (!home || homeLayers.value.at(-1)?.url === url) return
+
+    homeLayers.value.push({
+      id: ++homeLayerId,
+      url,
+      src: coverOfSize(url, 100),
+      ready: !url,
+    })
   }, { immediate: true })
+}
+
+async function showHomeCover(layer: HomeLayer, event: Event) {
+  const img = event.target as HTMLImageElement
+  // Safari может отклонить decode() уже загруженной картинки.
+  await img.decode().catch(() => {})
+  layer.ready = true
+}
+
+function onHomeCoverError(layer: HomeLayer) {
+  if (layer.src !== layer.url) {
+    layer.src = layer.url
+    return
+  }
+
+  layer.src = undefined
+  layer.ready = true
+}
+
+// Нижние слои остаются видимыми, пока новый не накроет их целиком.
+function removeCoveredLayers(id: number) {
+  homeLayers.value = homeLayers.value.filter(layer => layer.id >= id)
 }
 
 /**
@@ -48,14 +83,27 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 
 <template>
   <div class="ambient" :class="{ 'ambient--home': home }" aria-hidden="true">
-    <div
-      v-if="home"
-      class="ambient__palette"
-      :style="{
-        '--home-ambient-primary': homePalette[0],
-        '--home-ambient-secondary': homePalette[1] ?? homePalette[0],
-      }"
-    />
+    <template v-if="home">
+      <Transition
+        v-for="layer in homeLayers"
+        :key="layer.id"
+        name="ambient-home"
+        appear
+        @after-enter="removeCoveredLayers(layer.id)"
+      >
+        <div v-show="layer.ready" class="ambient__home-layer">
+          <img
+            v-if="layer.src"
+            :src="layer.src"
+            class="ambient__image"
+            alt=""
+            @load="showHomeCover(layer, $event)"
+            @error="onHomeCoverError(layer)"
+          >
+          <div v-if="layer.src" class="ambient__veil" />
+        </div>
+      </Transition>
+    </template>
     <template v-else>
       <div class="ambient__blobs" />
       <Transition name="ambient-fade">
@@ -67,18 +115,6 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 </template>
 
 <style lang="scss" scoped>
-@property --home-ambient-primary {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: transparent;
-}
-
-@property --home-ambient-secondary {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: transparent;
-}
-
 .ambient {
   position: fixed;
   inset: 0;
@@ -94,18 +130,13 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
     transition: none;
   }
 
-  &__palette {
+  &__home-layer {
     position: absolute;
     inset: 0;
-    background:
-      radial-gradient(ellipse at 28% 18%, var(--home-ambient-primary), transparent 62%),
-      radial-gradient(ellipse at 78% 32%, var(--home-ambient-secondary), transparent 60%);
-    // Общая прозрачность ограничивает вклад палитры даже на пересечении пятен.
-    opacity: calc(var(--ambient-opacity) * 0.2);
-    transition: --home-ambient-primary 500ms var(--ease), --home-ambient-secondary 500ms var(--ease);
+    background: var(--c-bg);
 
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
+    .ambient__veil {
+      background: linear-gradient(to bottom, color-mix(in srgb, var(--c-bg) 42%, transparent), color-mix(in srgb, var(--c-bg) 48%, transparent) 55%, var(--c-bg));
     }
   }
 
@@ -138,6 +169,20 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
     position: absolute;
     inset: 0;
     background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--c-bg) 55%, transparent) 55%, var(--c-bg) 100%);
+  }
+}
+
+.ambient-home-enter-active {
+  transition: opacity 500ms var(--ease);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ambient-home-enter-from {
+    opacity: 0;
   }
 }
 

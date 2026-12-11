@@ -6,7 +6,8 @@
       "agent/home-glass-tilt": false,
       "agent/home-player-motion": false,
       "agent/issue-43": false,
-      "agent/home-track-title": false
+      "agent/home-track-title": false,
+      "agent/home-cover-backdrop": false
     }
   }
 }
