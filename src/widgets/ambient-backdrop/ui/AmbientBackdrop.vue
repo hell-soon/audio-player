@@ -1,53 +1,51 @@
 <script setup lang="ts">
 import { usePlayer } from '@/entities/player'
-import { coverAccent, coverOfSize, coverPalette, useLoadedSrc } from '@/shared/lib'
+import { coverAccent, coverOfSize, coverPalette } from '@/shared/lib'
 
 const props = defineProps<{ cover?: string, home?: boolean }>()
 const player = usePlayer()
 const coverUrl = computed(() => props.cover ?? player.current.value?.coverUrl)
-// На внутренних страницах фон по-прежнему рисуется из маленькой размытой обложки.
-const src = useLoadedSrc(() => props.home ? undefined : coverOfSize(coverUrl.value, 100))
-interface HomeLayer {
+interface BackdropLayer {
   id: number
+  home: boolean
   url?: string
   src?: string
   ready: boolean
   colors?: [string, string]
 }
 
-const homeLayers = ref<HomeLayer[]>([])
-let homeLayerId = 0
+const layers = ref<BackdropLayer[]>([{ id: 0, home: !!props.home, ready: true }])
+let layerId = 0
 
-if (import.meta.client) {
-  watch([() => props.home, coverUrl], async ([home, url]) => {
-    homeLayers.value = home ? homeLayers.value.filter(layer => layer.ready) : []
-    if (!home || homeLayers.value.at(-1)?.url === url) return
+onMounted(() => {
+  watch([() => !!props.home, coverUrl], async ([home, url]) => {
+    layers.value = layers.value.filter(layer => layer.ready)
+    const visible = layers.value.at(-1)
+    if (visible?.home === home && visible.url === url) return
 
-    homeLayers.value.push({
-      id: ++homeLayerId,
-      url,
-      src: coverOfSize(url, 100),
-      ready: !url,
-    })
+    layers.value.push({ id: ++layerId, home, url, src: coverOfSize(url, 100), ready: !url })
 
-    const layer = homeLayers.value.at(-1)
-    if (!url || !layer) return
+    const layer = layers.value.at(-1)
+    if (!home || !url || !layer) return
     const [coverColor, textColor] = await coverPalette(url).catch(() => [])
-    // Палитра не задерживает обложку. Ответ от уже сменившегося трека не меняет фон.
-    if (coverColor && textColor && layer === homeLayers.value.at(-1)) {
+    // Палитра может прийти после обложки или после смены маршрута.
+    if (coverColor && textColor && layers.value.includes(layer)) {
       layer.colors = [coverColor, textColor]
     }
   }, { immediate: true })
-}
+})
 
-async function showHomeCover(layer: HomeLayer, event: Event) {
+async function showCover(layer: BackdropLayer, event: Event) {
   const img = event.target as HTMLImageElement
   // Safari может отклонить decode() уже загруженной картинки.
   await img.decode().catch(() => {})
-  layer.ready = true
+  if (img.isConnected && img.naturalWidth && layer === layers.value.at(-1)) {
+    layer.ready = true
+  }
 }
 
-function onHomeCoverError(layer: HomeLayer) {
+function onCoverError(layer: BackdropLayer) {
+  if (layer !== layers.value.at(-1)) return
   if (layer.src !== layer.url) {
     layer.src = layer.url
     return
@@ -57,9 +55,9 @@ function onHomeCoverError(layer: HomeLayer) {
   layer.ready = true
 }
 
-// Нижние слои остаются видимыми, пока новый не накроет их целиком.
+// Прежний фон остаётся под целевым до конца его появления.
 function removeCoveredLayers(id: number) {
-  homeLayers.value = homeLayers.value.filter(layer => layer.id >= id)
+  layers.value = layers.value.filter(layer => layer.id >= id)
 }
 
 /**
@@ -91,45 +89,38 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 </script>
 
 <template>
-  <div class="ambient" :class="{ 'ambient--home': home }" aria-hidden="true">
-    <template v-if="home">
-      <Transition
-        v-for="layer in homeLayers"
-        :key="layer.id"
-        name="ambient-home"
-        appear
-        @after-enter="removeCoveredLayers(layer.id)"
-      >
-        <div v-show="layer.ready" class="ambient__home-layer">
-          <img
-            v-if="layer.src"
-            :src="layer.src"
-            class="ambient__image"
-            alt=""
-            @load="showHomeCover(layer, $event)"
-            @error="onHomeCoverError(layer)"
+  <div class="ambient" aria-hidden="true">
+    <Transition
+      v-for="layer in layers"
+      :key="layer.id"
+      name="ambient-fade"
+      :appear="layer.id > 0"
+      @after-enter="removeCoveredLayers(layer.id)"
+    >
+      <div v-show="layer.ready" class="ambient__layer" :class="{ 'ambient__layer--home': layer.home }">
+        <div v-if="!layer.home" class="ambient__blobs" />
+        <img
+          v-if="layer.src"
+          :key="layer.src"
+          :src="layer.src"
+          class="ambient__image"
+          alt=""
+          @load="showCover(layer, $event)"
+          @error="onCoverError(layer)"
+        >
+        <Transition name="ambient-fade">
+          <div
+            v-if="layer.src && layer.colors"
+            class="ambient__drift"
+            :style="{ '--drift-cover': layer.colors[0], '--drift-text': layer.colors[1] }"
           >
-          <Transition name="ambient-home">
-            <div
-              v-if="layer.src && layer.colors"
-              class="ambient__drift"
-              :style="{ '--drift-cover': layer.colors[0], '--drift-text': layer.colors[1] }"
-            >
-              <div class="ambient__spot ambient__spot--cover" />
-              <div class="ambient__spot ambient__spot--text" />
-            </div>
-          </Transition>
-          <div v-if="layer.src" class="ambient__veil" />
-        </div>
-      </Transition>
-    </template>
-    <template v-else>
-      <div class="ambient__blobs" />
-      <Transition name="ambient-fade">
-        <img v-if="src" :key="src" :src="src" class="ambient__image" alt="">
-      </Transition>
-      <div class="ambient__veil" />
-    </template>
+            <div class="ambient__spot ambient__spot--cover" />
+            <div class="ambient__spot ambient__spot--text" />
+          </div>
+        </Transition>
+        <div v-if="!layer.home || layer.src" class="ambient__veil" />
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -139,23 +130,23 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
   inset: 0;
   z-index: 0;
   overflow: hidden;
-  // Тот же оттенок обложки, что у <html> (за статус-баром) — верх экрана и полоска одного цвета
-  background: color-mix(in srgb, var(--c-bg) 74%, var(--ambient-tint, var(--c-bg)));
-  transition: background-color 1s var(--ease);
   pointer-events: none;
 
-  &--home {
-    background: var(--c-bg);
-    transition: none;
-  }
-
-  &__home-layer {
+  &__layer {
     position: absolute;
     inset: 0;
-    background: var(--c-bg);
+    isolation: isolate;
+    // Тот же оттенок обложки, что у <html> за статус-баром.
+    background: color-mix(in srgb, var(--c-bg) 74%, var(--ambient-tint, var(--c-bg)));
+    transition: background-color 1s var(--ease);
 
-    .ambient__veil {
-      background: linear-gradient(to bottom, color-mix(in srgb, var(--c-bg) 42%, transparent), color-mix(in srgb, var(--c-bg) 48%, transparent) 55%, var(--c-bg));
+    &--home {
+      background: var(--c-bg);
+      transition: none;
+
+      .ambient__veil {
+        background: linear-gradient(to bottom, color-mix(in srgb, var(--c-bg) 42%, transparent), color-mix(in srgb, var(--c-bg) 48%, transparent) 55%, var(--c-bg));
+      }
     }
   }
 
@@ -246,7 +237,7 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
   69% { transform: translate(-65%, -41%); }
 }
 
-.ambient-home-enter-active {
+.ambient-fade-enter-active {
   transition: opacity 500ms var(--ease);
 
   @media (prefers-reduced-motion: reduce) {
@@ -255,18 +246,8 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ambient-home-enter-from {
+  .ambient-fade-enter-from {
     opacity: 0;
   }
-}
-
-.ambient-fade-enter-active,
-.ambient-fade-leave-active {
-  transition: opacity 1.2s var(--ease);
-}
-
-.ambient-fade-enter-from,
-.ambient-fade-leave-to {
-  opacity: 0;
 }
 </style>
