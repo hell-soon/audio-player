@@ -16,6 +16,24 @@ const view = useNowPlayingView()
 const { current, duration, error, waveError, waveStartStatus } = player
 const inlineControls = inject(inlineControlsKey)
 const controlsEl = inlineControls?.element ?? ref<HTMLElement | null>(null)
+const titleContent = ref<HTMLElement | null>(null)
+const titleLines = ref(2)
+
+watch(titleContent, (content, _previous, onCleanup) => {
+  if (!content) {
+    titleLines.value = 2
+    return
+  }
+
+  // Измеряем текст без анимации, в том числе при смене ширины или шрифта.
+  const observer = new ResizeObserver(([entry]) => {
+    if (!entry) return
+    const lineHeight = Number.parseFloat(getComputedStyle(content).lineHeight)
+    titleLines.value = entry.contentRect.height > lineHeight * 1.5 ? 2 : 1
+  })
+  observer.observe(content)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
 const waveOpen = ref(false)
 const waveToggle = ref<HTMLButtonElement | null>(null)
@@ -37,12 +55,14 @@ function closeWave() {
     <div class="listening__body">
       <div class="listening__track">
         <CoverStack v-if="current" class="listening__art" :cover-is-source="coverIsSource" />
-        <div class="listening__detail">
+        <div class="listening__detail" :style="{ '--listening-title-lines': titleLines }">
           <p v-if="current" class="listening__source">
             {{ current.source === 'spotify' ? 'Spotify' : 'Яндекс Музыка' }}
           </p>
           <h1 id="listening-title" class="listening__title">
-            <TrackTitleLink v-if="current" :track="current" :title="current.title" class="listening__track-title" />
+            <span v-if="current" ref="titleContent" class="listening__title-content">
+              <TrackTitleLink :track="current" :title="current.title" class="listening__track-title" />
+            </span>
             <template v-else>Моя волна</template>
           </h1>
           <p v-if="current?.artists.length" class="listening__artist">
@@ -129,6 +149,12 @@ function closeWave() {
 </template>
 
 <style lang="scss" scoped>
+@property --listening-title-lines {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 2;
+}
+
 .listening {
   --listening-muted: color-mix(in srgb, var(--c-text) 88%, var(--c-bg));
 
@@ -160,7 +186,20 @@ function closeWave() {
   }
 
   &__detail {
+    --listening-title-size: clamp(2rem, 4.3cqw, 4rem);
+    --listening-title-leading: 1.07;
+
     min-width: 0;
+
+    &:has(.listening__title-content) {
+      // Свободное место под управлением удерживает позицию обложки и очереди.
+      margin-block-end: calc((2 - var(--listening-title-lines)) * var(--listening-title-size) * var(--listening-title-leading));
+      overflow-anchor: none;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition: --listening-title-lines 0.23s var(--ease);
+      }
+    }
   }
 
   &__source {
@@ -171,15 +210,20 @@ function closeWave() {
   }
 
   &__title {
-    font-size: clamp(2rem, 4.3cqw, 4rem);
+    font-size: var(--listening-title-size);
     font-weight: 800;
     letter-spacing: -0.04em;
-    line-height: 1.07;
+    line-height: var(--listening-title-leading);
     overflow-wrap: anywhere;
 
-    &:has(> .listening__track-title) {
-      min-block-size: 2lh;
+    &:has(> .listening__title-content) {
+      block-size: calc(var(--listening-title-lines) * 1lh);
+      overflow: clip;
     }
+  }
+
+  &__title-content {
+    display: block;
   }
 
   &__track-title {
