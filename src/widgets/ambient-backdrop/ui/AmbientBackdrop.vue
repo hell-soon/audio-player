@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import { usePlayer } from '@/entities/player'
-import { coverAccent, coverOfSize, useLoadedSrc } from '@/shared/lib'
+import { coverAccent, coverOfSize, coverPalette, useLoadedSrc } from '@/shared/lib'
 
-/**
- * Фон всего приложения: сильно размытая обложка текущего трека (или мягкие пятна акцента,
- * если ничего не играет). Цвет берётся самим размытием — без анализа пикселей и CORS.
- */
 const props = defineProps<{ cover?: string, home?: boolean }>()
 const player = usePlayer()
-// Размытому фону хватает маленькой картинки: после blur(90px) разницы не видно, а декодировать в разы дешевле
-const src = useLoadedSrc(() => coverOfSize(props.cover ?? player.current.value?.coverUrl, 100))
+const coverUrl = computed(() => props.cover ?? player.current.value?.coverUrl)
+// На внутренних страницах фон по-прежнему рисуется из маленькой размытой обложки.
+const src = useLoadedSrc(() => props.home ? undefined : coverOfSize(coverUrl.value, 100))
+const homePalette = shallowRef<string[]>([])
+
+if (import.meta.client) {
+  watch(() => props.home ? coverUrl.value : undefined, async (url, _previous, onCleanup) => {
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    const colors = url ? await coverPalette(url).catch(() => []) : []
+    if (!cancelled) homePalette.value = colors
+  }, { immediate: true })
+}
 
 /**
  * Оттенок обложки — на фон страницы (<html>) и в theme-color: iPhone красит этим цветом полоску статус-бара,
@@ -19,7 +26,7 @@ const themeColor = useState('ambient:theme-color', () => '')
 // Номер запроса: при быстром листании треков цвет старой обложки мог досчитаться позже новой и перекрасить фон
 let tintSeq = 0
 if (import.meta.client) {
-  watch(() => props.cover ?? player.current.value?.coverUrl, async (url) => {
+  watch(coverUrl, async (url) => {
     const id = ++tintSeq
     const root = document.documentElement
     const a = url ? await coverAccent(url).catch(() => null) : null
@@ -41,15 +48,37 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 
 <template>
   <div class="ambient" :class="{ 'ambient--home': home }" aria-hidden="true">
-    <div class="ambient__blobs" />
-    <Transition name="ambient-fade">
-      <img v-if="src" :key="src" :src="src" class="ambient__image" alt="">
-    </Transition>
-    <div class="ambient__veil" />
+    <div
+      v-if="home"
+      class="ambient__palette"
+      :style="{
+        '--home-ambient-primary': homePalette[0],
+        '--home-ambient-secondary': homePalette[1] ?? homePalette[0],
+      }"
+    />
+    <template v-else>
+      <div class="ambient__blobs" />
+      <Transition name="ambient-fade">
+        <img v-if="src" :key="src" :src="src" class="ambient__image" alt="">
+      </Transition>
+      <div class="ambient__veil" />
+    </template>
   </div>
 </template>
 
 <style lang="scss" scoped>
+@property --home-ambient-primary {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --home-ambient-secondary {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 .ambient {
   position: fixed;
   inset: 0;
@@ -62,13 +91,21 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 
   &--home {
     background: var(--c-bg);
+    transition: none;
+  }
 
-    .ambient__blobs {
-      display: none;
-    }
+  &__palette {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at 28% 18%, var(--home-ambient-primary), transparent 62%),
+      radial-gradient(ellipse at 78% 32%, var(--home-ambient-secondary), transparent 60%);
+    // Общая прозрачность ограничивает вклад палитры даже на пересечении пятен.
+    opacity: calc(var(--ambient-opacity) * 0.2);
+    transition: --home-ambient-primary 500ms var(--ease), --home-ambient-secondary 500ms var(--ease);
 
-    .ambient__veil {
-      background: linear-gradient(to bottom, color-mix(in srgb, var(--c-bg) 42%, transparent), color-mix(in srgb, var(--c-bg) 48%, transparent) 55%, var(--c-bg));
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
     }
   }
 
