@@ -244,8 +244,11 @@ function closeWave() {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
-    max-width: 23rem;
     margin-top: var(--space-3);
+
+    @include up(lg) {
+      max-width: 23rem;
+    }
   }
 
   &__timing :deep(.progress__time) {
@@ -381,6 +384,18 @@ function closeWave() {
       grid-template-columns: minmax(0, 1fr);
       align-content: center;
     }
+
+    &__playback .listening__transport {
+      justify-self: stretch;
+      justify-content: space-between;
+    }
+
+    &__playback-actions {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: var(--space-4);
+      --volume-slider-width: 100%;
+    }
   }
 
   @include down(md) {
@@ -396,18 +411,6 @@ function closeWave() {
 
     &__track:has(.listening__art) {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    &__playback .listening__transport {
-      justify-self: stretch;
-      justify-content: space-between;
-    }
-
-    &__playback-actions {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      gap: var(--space-4);
-      --volume-slider-width: 100%;
     }
 
     &__queue {
