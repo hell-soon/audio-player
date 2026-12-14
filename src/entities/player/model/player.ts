@@ -46,11 +46,11 @@ watch(isPlaying, setMediaPlaybackState)
 
 let yandex: YandexEngine | null = null
 /** Ревизия очереди: меняется при любой замене массива (для отправки снимка на сервер) */
-let queueRev = 0
+const queueRev = ref(0)
 /** Меняется при загрузке новой очереди, чтобы отбросить отложенные действия прежней. */
 let queueGeneration = 0
 watch(queue, () => {
-  queueRev++
+  queueRev.value++
   // Правки очереди могут заменить записи после текущей, например после возврата назад.
   for (const i of playedQueueIndexes) {
     if (i > index.value) playedQueueIndexes.delete(i)
@@ -769,6 +769,13 @@ function restore(r: ResumeState) {
   setMediaMetadata(r.track)
 }
 
+const queueSnapshot = computed(() => (current.value
+  ? {
+      key: `${queueRev.value}:${index.value}`,
+      data: { queue: queue.value.slice(index.value, index.value + 200), index: 0, radio: radioSource.value },
+    }
+  : null))
+
 const connect = createConnect({
   state: () => (current.value
     ? { track: current.value, isPlaying: isPlaying.value, positionMs: Math.round(position.value), durationMs: Math.round(duration.value), at: Date.now(), volume: volume.value }
@@ -777,12 +784,7 @@ const connect = createConnect({
   snapshot: () => (current.value
     ? { queue: queue.value.slice(index.value, index.value + 300), index: 0, positionMs: Math.round(position.value), radio: radioSource.value }
     : null),
-  queueSnapshot: () => (current.value
-    ? {
-        key: `${queueRev}:${index.value}`,
-        data: { queue: queue.value.slice(index.value, index.value + 200), index: 0, radio: radioSource.value },
-      }
-    : null),
+  queueSnapshot: () => queueSnapshot.value,
   execute: executeCommand,
   pauseLocal: () => pause(),
   unlock: () => {
@@ -898,8 +900,9 @@ export function usePlayer() {
   const remote = remoteActive
   return {
     // При управлении другим устройством показываем его состояние.
-    queue: computed(() => (remote.value ? [] : queue.value)),
-    index: computed(() => (remote.value ? -1 : index.value)),
+    queue: computed(() => (remote.value ? connect.remoteQueue.value?.queue ?? [] : queue.value)),
+    index: computed(() => (remote.value ? connect.remoteQueue.value?.index ?? -1 : index.value)),
+    queueAvailable: computed(() => !remote.value || connect.remoteQueue.value !== null),
     playedQueueIndexes: readonly(playedQueueIndexes),
     current: computed<Track | null>(() => (remote.value ? r.value?.track ?? null : current.value)),
     isPlaying: computed(() => (remote.value ? Boolean(r.value?.isPlaying) : isPlaying.value)),
@@ -923,7 +926,7 @@ export function usePlayer() {
     analyserStatus: readonly(analyserStatus),
     sleepAt: readonly(sleepAt),
     radioStation,
-    radioSource: readonly(radioSource),
+    radioSource: computed(() => (remote.value ? connect.remoteQueue.value?.radio ?? null : radioSource.value)),
     radioLoading: readonly(radioLoading),
     waveStartStatus: computed(() => waveStarting.value ? 'Запускаем Мою волну…' : ''),
     waveError: readonly(waveError),
