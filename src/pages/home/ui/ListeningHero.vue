@@ -398,6 +398,18 @@ function closeWave() {
       grid-template-columns: minmax(0, 1fr);
     }
 
+    &__playback .listening__transport {
+      justify-self: stretch;
+      justify-content: space-between;
+    }
+
+    &__playback-actions {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: var(--space-4);
+      --volume-slider-width: 100%;
+    }
+
     &__queue {
       padding: var(--space-3);
     }
