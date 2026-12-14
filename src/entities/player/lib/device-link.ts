@@ -9,6 +9,7 @@
 export type LinkMessage =
   /** Кто я и что играю (рассылается при изменении и периодически — заодно «я жив») */
   | { t: 'hello', name: string, kind: DeviceKind, state: DeviceState | null }
+  | { t: 'queue', data: DeviceQueue | null }
   | { t: 'cmd', cmd: DeviceCommand }
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]

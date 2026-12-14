@@ -9,13 +9,12 @@ const { devices, deviceCommands } = schema
 export const DEVICE_ONLINE_MS = 40_000
 const MAX_COMMAND_AGE_MS = 60_000
 
-export async function syncDevice(userId: string, input: { id: string, name: string, kind: DeviceKind, state: DeviceState | null, queue?: DeviceQueue | null }): Promise<DeviceSyncResponse> {
+export async function syncDevice(userId: string, input: { id: string, name: string, kind: DeviceKind, state: DeviceState | null, queue?: DeviceQueue | null, queueFrom?: string }): Promise<DeviceSyncResponse> {
   const db = useDb()
   const now = Date.now()
   const state = input.state ? { ...input.state, at: now } : null
   // Пустое состояние не затирает последнее непустое — чтобы потом можно было продолжить.
   const set = {
-    userId,
     name: input.name,
     kind: input.kind,
     lastSeen: now,
@@ -24,8 +23,10 @@ export async function syncDevice(userId: string, input: { id: string, name: stri
     ...(input.queue ? { queue: input.queue } : {}),
   }
 
-  await db.insert(devices).values({ id: input.id, userId, name: input.name, kind: input.kind, lastSeen: now, state, queue: input.queue ?? null })
-    .onConflictDoUpdate({ target: devices.id, set })
+  const [synced] = await db.insert(devices).values({ id: input.id, userId, name: input.name, kind: input.kind, lastSeen: now, state, queue: input.queue ?? null })
+    .onConflictDoUpdate({ target: devices.id, set, setWhere: eq(devices.userId, userId) })
+    .returning({ id: devices.id })
+  if (!synced) throw createError({ statusCode: 409, message: 'Устройство зарегистрировано в другом аккаунте', data: { code: 'device-id-in-use' } })
 
   // Забираем накопившиеся команды (свежие) и удаляем их.
   const cmds = await db.select().from(deviceCommands).where(eq(deviceCommands.deviceId, input.id)).orderBy(deviceCommands.id)
@@ -37,6 +38,7 @@ export async function syncDevice(userId: string, input: { id: string, name: stri
     .where(and(eq(devices.userId, userId), gt(devices.lastSeen, now - DEVICE_ONLINE_MS)))
 
   return {
+    ...(input.queueFrom ? { queue: online.find(d => d.id === input.queueFrom)?.queue ?? null } : {}),
     devices: online.map(d => ({ id: d.id, name: d.name, kind: d.kind, lastSeen: d.lastSeen, state: d.state ?? null })),
     commands: cmds.filter(c => now - c.createdAt < MAX_COMMAND_AGE_MS).map(c => c.payload),
     serverTime: now,

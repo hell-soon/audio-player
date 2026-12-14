@@ -18,6 +18,7 @@ const upcoming = computed(() => {
 type Row = (typeof upcoming.value)[number]
 
 function act(row: Row, action: (index: number) => void) {
+  if (player.controlling.value) return
   const entry = upcoming.value.find(item => item.key === row.key && item.track === row.track)
   if (entry) action(entry.index)
 }
@@ -49,16 +50,18 @@ function leaveRow(el: Element) {
         class="upcoming__row"
       >
         <UiCover :src="row.track.coverUrl" :size="40" :fade="false" class="upcoming__cover" aria-hidden="true" />
-        <button
-          type="button"
+        <component
+          :is="player.controlling.value ? 'div' : 'button'"
+          :type="player.controlling.value ? undefined : 'button'"
           class="upcoming__play"
-          :aria-label="`Слушать: ${[row.track.title, row.track.artists.join(', ')].filter(Boolean).join(' — ')}`"
+          :aria-label="player.controlling.value ? undefined : `Слушать: ${[row.track.title, row.track.artists.join(', ')].filter(Boolean).join(' — ')}`"
           @click="act(row, player.playAt)"
         >
           <span>{{ row.track.title }}</span>
           <span v-if="row.track.artists.length">{{ row.track.artists.join(', ') }}</span>
-        </button>
+        </component>
         <UiIconButton
+          v-if="!player.controlling.value"
           :label="`Следующим: «${row.track.title}»`"
           size="sm"
           @click="runQueueAction($event, row, player.playNextAt)"
@@ -66,6 +69,7 @@ function leaveRow(el: Element) {
           <ListStart aria-hidden="true" />
         </UiIconButton>
         <UiIconButton
+          v-if="!player.controlling.value"
           :label="`Убрать из очереди: «${row.track.title}»`"
           size="sm"
           @click="runQueueAction($event, row, player.removeAt)"
@@ -75,7 +79,7 @@ function leaveRow(el: Element) {
       </li>
     </TransitionGroup>
     <p v-if="!upcoming.length" class="upcoming__empty">
-      {{ player.controlling.value ? 'Очередь недоступна на этом устройстве' : 'В очереди пока нет следующих треков' }}
+      {{ player.queueAvailable.value ? 'В очереди пока нет следующих треков' : 'Очередь пока недоступна' }}
     </p>
   </div>
 </template>

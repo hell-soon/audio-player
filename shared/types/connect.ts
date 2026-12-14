@@ -70,4 +70,5 @@ export interface DeviceSyncResponse {
   devices: DeviceInfo[]
   commands: DeviceCommand[]
   serverTime: number
+  queue?: DeviceQueue | null
 }

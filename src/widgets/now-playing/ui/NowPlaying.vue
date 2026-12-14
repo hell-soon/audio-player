@@ -516,7 +516,13 @@ watch(view.open, (o) => {
                     </ol>
                   </div>
                   <p v-else-if="panel === 'queue' && !upNext.length" key="queue-empty" class="np__queue np__panel-state">
-                    <template v-if="p.radioLoading.value">
+                    <template v-if="!p.queueAvailable.value">
+                      Очередь пока недоступна
+                    </template>
+                    <template v-else-if="!canEditQueue">
+                      В очереди пока нет следующих треков
+                    </template>
+                    <template v-else-if="p.radioLoading.value">
                       Подбираем, что играть дальше…
                     </template>
                     <template v-else-if="p.autoplay.value && music.hasYandex.value">
@@ -540,7 +546,7 @@ watch(view.open, (o) => {
                         @drop.prevent="onDrop(i)"
                         @dragend="drag.from = drag.over = -1"
                       >
-                        <button type="button" class="q-item" @click="p.playAt(i)">
+                        <component :is="canEditQueue ? 'button' : 'div'" :type="canEditQueue ? 'button' : undefined" class="q-item" @click="canEditQueue && p.playAt(i)">
                           <UiCover :src="t.coverUrl" :size="40" />
                           <span class="q-item__text">
                             <span class="q-item__title">{{ t.title }}</span>
@@ -548,7 +554,7 @@ watch(view.open, (o) => {
                               <span v-if="music.services.value === 'both' && t.source === 'spotify'" class="q-item__src">Spotify · </span>{{ t.artists.join(', ') }}
                             </span>
                           </span>
-                        </button>
+                        </component>
                         <span v-if="canEditQueue" class="q-row__actions">
                           <UiIconButton v-if="i > p.index.value + 1" label="Сыграть следующей" size="sm" @click="p.playNextAt(i)">
                             <ListStart />

@@ -24,10 +24,10 @@ export interface LocalPlayerApi {
 
 const ID_KEY = 'device:id'
 
-function deviceId() {
+function deviceId(previous?: string) {
   try {
     let id = localStorage.getItem(ID_KEY)
-    if (!id) {
+    if (!id || id === previous) {
       id = crypto.randomUUID()
       localStorage.setItem(ID_KEY, id)
     }
@@ -76,17 +76,27 @@ export function createConnect(local: LocalPlayerApi) {
 
   /** Что устройства сами сообщили по прямому каналу (свежее серверного списка) */
   const peerInfo = ref<Record<string, DeviceInfo>>({})
+  const peerQueues = shallowReactive(new Map<string, DeviceQueue | null>())
+  const serverQueue = shallowRef<{ id: string, data: DeviceQueue | null } | null>(null)
+
+  function queueMessage(data: DeviceQueue | null): LinkMessage {
+    const msg = { t: 'queue' as const, data }
+    // Большие снимки могут не пройти через DataChannel. Пульт получит их при опросе сервера.
+    return new TextEncoder().encode(JSON.stringify(msg)).length > 64_000 ? { t: 'queue', data: null } : msg
+  }
 
   const link = createDeviceLink({
     selfId: () => selfId.value,
     sendSignal: (to, data) => $fetch('/api/devices/command', { method: 'POST', body: { target: to, command: { type: 'signal', from: selfId.value, data } } }),
     onMessage: receive,
-    onOpen: () => {
+    onOpen: (id) => {
       announce(true)
+      link.send(id, queueMessage(local.queueSnapshot()?.data ?? null))
       schedule()
     },
     onClose: (id) => {
       delete peerInfo.value[id]
+      peerQueues.delete(id)
       // Канал пропал — снова опрашиваем часто (команды пойдут через сервер).
       if (!stopped || local.isPlaying() || controlling.value) schedule(0)
     },
@@ -110,6 +120,13 @@ export function createConnect(local: LocalPlayerApi) {
 
   const remote = computed(() => (controlling.value ? allDevices.value.find(d => d.id === controlling.value) ?? null : null))
   const remoteState = computed(() => remote.value?.state ?? null)
+  const remoteQueue = computed(() => {
+    const id = controlling.value
+    const track = remoteState.value?.track
+    if (!id || !track || isSp(id)) return null
+    const queue = peerQueues.get(id) ?? (serverQueue.value?.id === id ? serverQueue.value.data : null)
+    return queue?.queue[queue.index]?.uid === track.uid ? queue : null
+  })
   const remotePosition = computed(() => {
     const s = remoteState.value
     if (!s) return 0
@@ -136,13 +153,16 @@ export function createConnect(local: LocalPlayerApi) {
     try {
       const snap = local.queueSnapshot()
       const sendQueue = snap && snap.key !== sentQueueKey ? snap : null
+      const target = controlling.value
+      const queueFrom = target && !isSp(target) && !peerQueues.get(target) ? target : undefined
       const res = await $fetch<DeviceSyncResponse>('/api/devices/sync', {
         method: 'POST',
-        body: { id: selfId.value, name: desc.name, kind: desc.kind, state: local.state(), queue: sendQueue?.data },
+        body: { id: selfId.value, name: desc.name, kind: desc.kind, state: local.state(), queue: sendQueue?.data, queueFrom },
       })
       if (sendQueue) sentQueueKey = sendQueue.key
       clockOffset.value = res.serverTime - Date.now()
       devices.value = res.devices
+      if (queueFrom && controlling.value === queueFrom) serverQueue.value = { id: queueFrom, data: res.queue ?? null }
       let executed = 0
       for (const cmd of res.commands) {
         if (cmd.type === 'signal') link.handleSignal(cmd.from, cmd.data)
@@ -161,6 +181,12 @@ export function createConnect(local: LocalPlayerApi) {
       }
     }
     catch (e: any) {
+      if (e?.data?.data?.code === 'device-id-in-use') {
+        selfId.value = deviceId(selfId.value)
+        sentQueueKey = ''
+        schedule(0)
+        return
+      }
       // Не вошли (страница входа) — не опрашиваем, пока вкладка снова не станет активной.
       if (e?.statusCode === 401 || e?.status === 401) {
         syncing = false
@@ -216,6 +242,7 @@ export function createConnect(local: LocalPlayerApi) {
   // ---------- Прямой канал: состояние и команды ----------
 
   let lastAnnounced: { key: string, positionMs: number, isPlaying: boolean, sentAt: number } | null = null
+  let announcedQueueKey: string | undefined
 
   /**
    * Рассказать другим устройствам, кто мы и что играем: при изменении (трек, пауза, громкость,
@@ -223,6 +250,11 @@ export function createConnect(local: LocalPlayerApi) {
    */
   function announce(force = false) {
     if (!link.open.value.size) return
+    const queue = local.queueSnapshot()
+    if (queue?.key !== announcedQueueKey) {
+      announcedQueueKey = queue?.key
+      link.broadcast(queueMessage(queue?.data ?? null))
+    }
     const state = local.state()
     const t = Date.now()
     const key = state ? `${state.track?.uid}|${state.isPlaying}|${state.volume}` : ''
@@ -244,6 +276,9 @@ export function createConnect(local: LocalPlayerApi) {
       const state = prev?.state && msg.state && prev.state.at > msg.state.at ? prev.state : msg.state
       peerInfo.value[from] = { id: from, name: msg.name, kind: msg.kind, lastSeen: Date.now() + clockOffset.value, state }
       followRemote()
+    }
+    else if (msg.t === 'queue') {
+      peerQueues.set(from, msg.data)
     }
     else if (msg.t === 'cmd' && msg.cmd.type !== 'signal') {
       runCommand(msg.cmd)
@@ -277,6 +312,7 @@ export function createConnect(local: LocalPlayerApi) {
     const open = link.open.value
     const allLinked = others.length > 0 && others.every(d => open.has(d.id))
     const controlLinked = !!controlling.value && open.has(controlling.value)
+    const needsServerQueue = !!controlling.value && !isSp(controlling.value) && !peerQueues.get(controlling.value)
     const playing = local.isPlaying()
     let delay = ms
     if (delay === undefined) {
@@ -289,6 +325,7 @@ export function createConnect(local: LocalPlayerApi) {
           return
         }
       }
+      else if (allLinked && needsServerQueue) delay = 4000
       else if (allLinked && (!controlling.value || controlLinked || isSp(controlling.value))) delay = 15_000
       else {
         delay = (playing && others.length) || controlling.value ? 1500 : 4000
@@ -445,6 +482,7 @@ export function createConnect(local: LocalPlayerApi) {
     controlling: readonly(controlling),
     remote,
     remoteState,
+    remoteQueue,
     remotePosition,
     control,
     transferTo,
