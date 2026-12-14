@@ -144,26 +144,26 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
       radial-gradient(45% 40% at 60% 95%, var(--c-accent-soft), transparent 70%);
   }
 
-  // Маска смягчает края. Цвет меняется только при получении палитры, в цикле — только transform.
+  // В Safari при переходе страниц пятна с mask-image на мгновение исчезают.
   &__spot {
     position: absolute;
     width: 78%;
     height: 82%;
-    mask-image: radial-gradient(ellipse closest-side, currentColor, transparent 100%);
-    opacity: 0.36;
-    transition: background-color 500ms var(--ease);
+    background: radial-gradient(ellipse closest-side, color-mix(in srgb, currentColor 36%, transparent), transparent);
+    transition: color 500ms var(--ease);
+    will-change: transform;
 
     &--cover {
       left: 30%;
       top: 34%;
-      background-color: var(--drift-cover, var(--c-accent));
+      color: var(--drift-cover, var(--c-accent));
       animation: ambient-cover-drift 24s ease-in-out infinite;
     }
 
     &--text {
       left: 72%;
       top: 50%;
-      background-color: var(--drift-text, var(--c-accent));
+      color: var(--drift-text, var(--c-accent));
       animation: ambient-text-drift 29s ease-in-out infinite;
     }
 
@@ -179,6 +179,7 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
     &__layer, &__spot { transition: none; }
     &__spot {
       animation: none;
+      will-change: auto;
       transform: translate(-50%, -50%);
     }
   }
