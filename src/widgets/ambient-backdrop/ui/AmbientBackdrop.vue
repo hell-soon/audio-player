@@ -2,33 +2,31 @@
 import { usePlayer } from '@/entities/player'
 import { coverAccent, coverOfSize, coverPalette } from '@/shared/lib'
 
-const props = defineProps<{ cover?: string, home?: boolean }>()
 const player = usePlayer()
-const coverUrl = computed(() => props.cover ?? player.current.value?.coverUrl)
+const coverUrl = computed(() => player.current.value?.coverUrl)
 interface BackdropLayer {
   id: number
-  home: boolean
   url?: string
   src?: string
   ready: boolean
   colors?: [string, string]
 }
 
-const layers = ref<BackdropLayer[]>([{ id: 0, home: !!props.home, ready: true }])
+const layers = ref<BackdropLayer[]>([{ id: 0, ready: true }])
 let layerId = 0
 
 onMounted(() => {
-  watch([() => !!props.home, coverUrl], async ([home, url]) => {
+  watch(coverUrl, async (url) => {
     layers.value = layers.value.filter(layer => layer.ready)
     const visible = layers.value.at(-1)
-    if (visible?.home === home && visible.url === url) return
+    if (visible?.url === url) return
 
-    layers.value.push({ id: ++layerId, home, url, src: coverOfSize(url, 100), ready: !url })
+    layers.value.push({ id: ++layerId, url, src: coverOfSize(url, 100), ready: !url })
 
     const layer = layers.value.at(-1)
-    if (!home || !url || !layer) return
+    if (!url || !layer) return
     const [coverColor, textColor] = await coverPalette(url).catch(() => [])
-    // Палитра может прийти после обложки или после смены маршрута.
+    // Палитра может прийти после обложки или после смены трека.
     if (coverColor && textColor && layers.value.includes(layer)) {
       layer.colors = [coverColor, textColor]
     }
@@ -97,8 +95,12 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
       :appear="layer.id > 0"
       @after-enter="removeCoveredLayers(layer.id)"
     >
-      <div v-show="layer.ready" class="ambient__layer" :class="{ 'ambient__layer--home': layer.home }">
-        <div v-if="!layer.home" class="ambient__blobs" />
+      <div
+        v-show="layer.ready"
+        class="ambient__layer"
+        :style="layer.colors && { '--drift-cover': layer.colors[0], '--drift-text': layer.colors[1] }"
+      >
+        <div class="ambient__blobs" />
         <img
           v-if="layer.src"
           :key="layer.src"
@@ -108,17 +110,9 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
           @load="showCover(layer, $event)"
           @error="onCoverError(layer)"
         >
-        <Transition name="ambient-fade">
-          <div
-            v-if="layer.src && layer.colors"
-            class="ambient__drift"
-            :style="{ '--drift-cover': layer.colors[0], '--drift-text': layer.colors[1] }"
-          >
-            <div class="ambient__spot ambient__spot--cover" />
-            <div class="ambient__spot ambient__spot--text" />
-          </div>
-        </Transition>
-        <div v-if="!layer.home || layer.src" class="ambient__veil" />
+        <div class="ambient__veil" />
+        <div class="ambient__spot ambient__spot--cover" />
+        <div class="ambient__spot ambient__spot--text" />
       </div>
     </Transition>
   </div>
@@ -136,18 +130,9 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
     position: absolute;
     inset: 0;
     isolation: isolate;
-    // Тот же оттенок обложки, что у <html> за статус-баром.
-    background: color-mix(in srgb, var(--c-bg) 74%, var(--ambient-tint, var(--c-bg)));
-    transition: background-color 1s var(--ease);
-
-    &--home {
-      background: var(--c-bg);
-      transition: none;
-
-      .ambient__veil {
-        background: linear-gradient(to bottom, color-mix(in srgb, var(--c-bg) 42%, transparent), color-mix(in srgb, var(--c-bg) 48%, transparent) 55%, var(--c-bg));
-      }
-    }
+    // Оттенок принадлежит слою. Обновление --ambient-tint у html не перекрашивает прежний фон.
+    background: color-mix(in srgb, var(--c-bg) 74%, var(--drift-cover, var(--c-bg)));
+    transition: background-color 500ms var(--ease);
   }
 
   &__blobs {
@@ -159,46 +144,42 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
       radial-gradient(45% 40% at 60% 95%, var(--c-accent-soft), transparent 70%);
   }
 
-  &__drift {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-
-    @media (prefers-reduced-motion: reduce) {
-      display: none;
-    }
-  }
-
-  // Мягкие края рисует градиент, в цикле двигается только transform.
+  // Маска смягчает края. Цвет меняется только при получении палитры, в цикле — только transform.
   &__spot {
     position: absolute;
-    width: clamp(480px, 81%, 1200px);
-    height: clamp(360px, 77%, 840px);
-    background: radial-gradient(ellipse closest-side, var(--spot-color), transparent);
-    will-change: transform;
+    width: 78%;
+    height: 82%;
+    mask-image: radial-gradient(ellipse closest-side, currentColor, transparent 100%);
+    opacity: 0.36;
+    transition: background-color 500ms var(--ease);
 
     &--cover {
-      left: 28%;
-      top: 31%;
-      --spot-color: color-mix(in srgb, var(--drift-cover) 83%, transparent);
-      animation: ambient-cover-drift 26s ease-in-out infinite;
+      left: 30%;
+      top: 34%;
+      background-color: var(--drift-cover, var(--c-accent));
+      animation: ambient-cover-drift 24s ease-in-out infinite;
     }
 
     &--text {
-      left: 57%;
-      top: 37%;
-      --spot-color: color-mix(in srgb, color-mix(in srgb, var(--drift-text) 61%, var(--c-bg)) 72%, transparent);
-      animation: ambient-text-drift 30s ease-in-out infinite;
+      left: 72%;
+      top: 50%;
+      background-color: var(--drift-text, var(--c-accent));
+      animation: ambient-text-drift 29s ease-in-out infinite;
     }
 
     @include down(md) {
-      &--cover { left: 42%; top: 23%; }
-      &--text { left: 62%; top: 43%; }
+      width: 115%;
+      height: 60%;
+      &--cover { top: 24%; }
+      &--text { top: 65%; }
     }
+  }
 
-    @media (prefers-reduced-motion: reduce) {
+  @media (prefers-reduced-motion: reduce) {
+    &__layer, &__spot { transition: none; }
+    &__spot {
       animation: none;
-      will-change: auto;
+      transform: translate(-50%, -50%);
     }
   }
 
@@ -226,15 +207,16 @@ useHead({ meta: [{ key: 'theme-color', name: 'theme-color', content: () => theme
 }
 
 @keyframes ambient-cover-drift {
-  0%, 100% { transform: translate(-59%, -53%); }
-  36% { transform: translate(-39%, -62%); }
-  72% { transform: translate(-44%, -35%); }
+  0%, 100% { transform: translate(-68%, -59%); }
+  33% { transform: translate(-31%, -69%); }
+  67% { transform: translate(-46%, -25%); }
 }
 
 @keyframes ambient-text-drift {
-  0%, 100% { transform: translate(-42%, -41%); }
-  31% { transform: translate(-54%, -61%); }
-  69% { transform: translate(-65%, -41%); }
+  0%, 100% { transform: translate(-39%, -27%); }
+  28% { transform: translate(-35%, -76%); }
+  59% { transform: translate(-73%, -59%); }
+  81% { transform: translate(-59%, -31%); }
 }
 
 .ambient-fade-enter-active {

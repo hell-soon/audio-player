@@ -156,7 +156,7 @@ onMounted(() => {
 
 <template>
   <div ref="shellEl" class="shell" :class="{ 'shell--home': home }">
-    <AmbientBackdrop :home="home" />
+    <AmbientBackdrop />
     <AppSidebar class="shell__rail" />
     <main ref="mainEl" class="shell__main">
       <div ref="contentEl" class="shell__content" @animationend.self="contentEl?.classList.remove('is-entering')">
