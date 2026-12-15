@@ -2,6 +2,16 @@ import type { MusicModel } from './curate.ts'
 
 const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
 
+const curatorSchema = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    description: { type: 'string' },
+    trackIds: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['title', 'description', 'trackIds'],
+}
+
 interface GeminiResponse {
   candidates?: {
     finishReason?: string
@@ -9,7 +19,7 @@ interface GeminiResponse {
   }[]
 }
 
-export function createGeminiModel(apiKey: string, fetcher = fetch, timeoutMs = 15_000): MusicModel {
+export function createGeminiModel(apiKey: string, fetcher = fetch, timeoutMs = 15_000, options: { schema?: object, maxOutputTokens?: number } = {}): MusicModel {
   if (!apiKey.trim()) throw new Error('Генерация плейлистов отключена')
 
   return async ({ instructions, input }) => {
@@ -28,25 +38,17 @@ export function createGeminiModel(apiKey: string, fetcher = fetch, timeoutMs = 1
           systemInstruction: { parts: [{ text: instructions }] },
           contents: [{ role: 'user', parts: [{ text: input }] }],
           generationConfig: {
-            maxOutputTokens: 2048,
+            maxOutputTokens: options.maxOutputTokens ?? 2048,
             thinkingConfig: { thinkingLevel: 'minimal' },
             responseMimeType: 'application/json',
-            responseJsonSchema: {
-              type: 'object',
-              properties: {
-                title: { type: 'string' },
-                description: { type: 'string' },
-                trackIds: { type: 'array', items: { type: 'string' } },
-              },
-              required: ['title', 'description', 'trackIds'],
-            },
+            responseJsonSchema: options.schema ?? curatorSchema,
           },
         }),
       })
 
-      if (response.status === 429) throw new GeminiError('Лимит генерации исчерпан. Попробуйте позже')
-      if (!response.ok) throw new GeminiError('Сервис генерации недоступен. Попробуйте позже')
-      data = await response.json() as GeminiResponse | null
+      if (response.status === 429) throw new GeminiError(429, 'Лимит генерации исчерпан. Попробуйте позже')
+      if (!response.ok) throw new GeminiError(503, 'Сервис генерации недоступен. Попробуйте позже')
+      data = await readGeminiJson(response)
     } catch (error) {
       if (signal.aborted) throw new Error('Превышено время ожидания подборки')
       if (error instanceof GeminiError) throw error
@@ -66,4 +68,35 @@ export function createGeminiModel(apiKey: string, fetcher = fetch, timeoutMs = 1
   }
 }
 
-class GeminiError extends Error {}
+export class GeminiError extends Error {
+  readonly status: 429 | 503
+
+  constructor(status: 429 | 503, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function readGeminiJson(response: Response): Promise<GeminiResponse | null> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('Пустой ответ Gemini')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let size = 0
+  let text = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return JSON.parse(text + decoder.decode()) as GeminiResponse | null
+      size += value.byteLength
+      if (size > 128 * 1024) throw new Error('Слишком большой ответ Gemini')
+      text += decoder.decode(value, { stream: true })
+    }
+  }
+  catch (error) {
+    void reader.cancel().catch(() => {})
+    throw error
+  }
+  finally {
+    reader.releaseLock()
+  }
+}

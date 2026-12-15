@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { History, Search } from 'lucide-vue-next'
-import { UiInput, UiSegmented } from '@/shared/ui'
+import { UiButton, UiInput, UiSegmented } from '@/shared/ui'
 import { useTrackSearch, type SearchFilter } from '../model/search'
 
-const { query, filter, schedule, run, recent, suggestions, suggest, remember } = useTrackSearch()
+const { query, filter, schedule, run, recent, suggestions, suggest, remember, clearResults } = useTrackSearch()
+const { user } = useUserSession()
 
 // Подсказки под строкой поиска: сначала подходящие прошлые запросы, потом подсказки Яндекса
 const typed = ref(false)
@@ -65,13 +66,44 @@ const filters: { label: string, value: SearchFilter }[] = [
 ]
 
 const route = useRoute()
+const review = computed(() => route.query.review === '1')
 let mounted = false
+let restoring = false
+let reviewing = false
 
 // При возврате сохраняем состояние конкретной записи истории, включая правки после /search?q=… .
 function saveSearch() {
+  if (review.value) return
   history.replaceState({ ...history.state, audioSearch: { query: query.value, filter: filter.value } }, '')
 }
+
+function prepareReview() {
+  reviewing = true
+  restoring = true
+  clearResults()
+  typed.value = false
+  const suggestion = history.state?.audioSuggestion
+  query.value = user.value?.id && suggestion?.userId === user.value.id && typeof suggestion.query === 'string'
+    ? suggestion.query : ''
+  filter.value = 'tracks'
+  restoring = false
+}
+
+function endReview() {
+  reviewing = false
+  restoring = true
+  clearResults()
+  query.value = ''
+  filter.value = 'all'
+  restoring = false
+}
+
 onMounted(() => {
+  if (review.value) {
+    prepareReview()
+    mounted = true
+    return
+  }
   const saved = history.state?.audioSearch as { query: string, filter: SearchFilter } | undefined
   const linkedQuery = route.query.q
   const restoredQuery = saved?.query ?? (typeof linkedQuery === 'string' ? linkedQuery : query.value)
@@ -85,14 +117,27 @@ onMounted(() => {
   saveSearch()
 })
 
-watch(query, schedule, { flush: 'sync' })
+watch(() => user.value?.id, () => {
+  if (reviewing) prepareReview()
+}, { flush: 'sync' })
+watch(review, (active) => {
+  if (!mounted) return
+  if (active) prepareReview()
+  else endReview()
+})
+onBeforeUnmount(() => {
+  if (reviewing) endReview()
+})
+watch(query, () => {
+  if (!restoring) schedule()
+}, { flush: 'sync' })
 watch([query, filter], () => {
   if (mounted) saveSearch()
 }, { flush: 'sync' })
 // Переключились на «По тексту» или обратно — результаты другого типа, ищем сразу
 watch(filter, (f, prev) => {
   typed.value = false
-  if (mounted && (f === 'lyrics' || prev === 'lyrics')) run()
+  if (mounted && !restoring && (f === 'lyrics' || prev === 'lyrics')) run()
 }, { flush: 'sync' })
 </script>
 
@@ -114,6 +159,7 @@ watch(filter, (f, prev) => {
         <Search />
       </template>
     </UiInput>
+    <UiButton v-if="review" type="submit" variant="primary" :disabled="!query.trim()">Найти запись</UiButton>
     <UiSegmented v-model="filter" :options="filters" label="Что искать" />
     <ul v-if="hints.length" ref="hintList" class="search-bar__hints" aria-label="Подсказки" @keydown.down="moveHint($event, 1)" @keydown.up="moveHint($event, -1)">
       <li v-for="h in hints" :key="h.text">

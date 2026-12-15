@@ -8,16 +8,18 @@ import { useMusicServices } from '@/entities/preferences'
 import { GenreTile, useGenres } from '@/entities/station'
 import { TrackList } from '@/widgets/track-list'
 import { musicSourceLabel } from '@/shared/lib'
-import { UiCover, UiEmptyState, UiIconButton, UiPageHeader, UiSkeletonRows } from '@/shared/ui'
+import { UiButton, UiCover, UiEmptyState, UiIconButton, UiPageHeader, UiSkeletonRows } from '@/shared/ui'
 
 const NuxtLink = resolveComponent('NuxtLink')
 const { query, filter, result, lyricsResult, loading, error, recent, forget, run } = useTrackSearch()
 const player = usePlayer()
 const { services } = useMusicServices()
+const route = useRoute()
+const reviewing = computed(() => route.query.review === '1')
 
 const r = computed(() => result.value)
 // До ввода — жанры и настроения (как каталог в Spotify): плитка открывает плейлист станции
-const { data: genres } = useGenres(services.value !== 'spotify')
+const { data: genres } = useGenres(services.value !== 'spotify' && !reviewing.value)
 const isEmpty = computed(() => r.value && !r.value.tracks.length && !r.value.albums.length && !r.value.artists.length)
 const lyricsHits = computed(() => (lyricsResult.value?.q === query.value.trim() ? lyricsResult.value.hits : null))
 
@@ -49,6 +51,7 @@ function playTop() {
 <template>
   <div class="search">
     <UiPageHeader title="Поиск" />
+    <UiButton v-if="reviewing" to="/library/ai-playlist">Вернуться к черновику</UiButton>
     <SearchBar />
 
     <div class="search__results" :class="{ 'is-stale': loading && r }">
