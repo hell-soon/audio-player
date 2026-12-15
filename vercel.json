@@ -8,7 +8,8 @@
       "agent/issue-43": false,
       "agent/home-track-title": false,
       "agent/home-cover-backdrop": false,
-      "agent/ai-playlist-draft": false
+      "agent/ai-playlist-draft": false,
+      "agent/ai-playlist-curator": false
     }
   }
 }
