@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartColumn, Disc3, Heart, History, Search, Shuffle } from 'lucide-vue-next'
+import { ChartColumn, Disc3, Heart, History, Search, Shuffle, Sparkles } from 'lucide-vue-next'
 import { ImportLikesButton } from '@/features/import-likes'
 import { ImportPlaylistsButton } from '@/features/import-playlists'
 import { CreatePlaylistButton } from '@/features/manage-playlist'
@@ -133,6 +133,12 @@ const { data: likedCovers } = useLikedCovers()
           Статистика
         </UiButton>
         <CreatePlaylistButton />
+        <UiButton to="/library/ai-playlist">
+          <template #icon>
+            <Sparkles />
+          </template>
+          Собрать с ИИ
+        </UiButton>
         <ImportPlaylistsButton />
         <ImportLikesButton />
       </div>
