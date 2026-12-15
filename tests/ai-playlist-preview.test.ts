@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { test } from 'node:test'
+import { PGlite } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/pglite'
+import { createApp, createError, createRouter, defineEventHandler, getHeader, setHeader, toNodeListener, type H3Event } from 'h3'
+import * as schema from '../server/db/schema.ts'
+import { aiPlaylistPreviewKey, reserveAiPlaylistAttempt } from '../server/utils/ai-playlist-preview.ts'
 import { AI_PLAYLIST_CONSENT } from '../shared/types/ai-playlist.ts'
 import { generateSuggestions, previewKey } from '../server/music-curator/preview.ts'
 import { parseSuggestionRequest, parseSuggestions } from '../server/music-curator/suggest.ts'
 import { hasSuggestionProof, suggestionProof } from '../server/music-curator/suggestion-proof.ts'
 
 const key = 'fixture'
-const config = { aiPlaylistPreview: 'enabled', aiPlaylistPreviewUserIds: 'listener-a, listener-c', geminiApiKey: key }
+const config = { aiPlaylistPreview: 'enabled', geminiApiKey: key }
 const body = {
   consent: AI_PLAYLIST_CONSENT,
   prompt: 'Спокойная электроника',
@@ -27,14 +34,89 @@ const deps = {
   fetcher: async () => assert.fail('Вызов Gemini'),
 }
 
-test('ключ требует явный флаг и точное совпадение ID в списке', () => {
-  assert.equal(previewKey(config, 'listener-c'), key)
-  assert.equal(previewKey(config, 'listener'), undefined)
-  assert.equal(previewKey(config, 'listener-b'), undefined)
-  assert.equal(previewKey(config, ''), undefined)
-  assert.equal(previewKey({ ...config, aiPlaylistPreview: '' }, 'listener-a'), undefined)
-  assert.equal(previewKey({ ...config, aiPlaylistPreview: true }, 'listener-a'), undefined)
-  assert.equal(previewKey({ ...config, geminiApiKey: ' ' }, 'listener-a'), undefined)
+test('ключ требует явный флаг и непустое серверное значение', () => {
+  assert.equal(previewKey(config), key)
+  assert.equal(previewKey({ ...config, aiPlaylistPreview: '' }), undefined)
+  assert.equal(previewKey({ ...config, aiPlaylistPreview: true }), undefined)
+  assert.equal(previewKey({ ...config, geminiApiKey: ' ' }), undefined)
+})
+
+test('GET и POST проверяют сессию и аккаунт, квоты разделены по ID', async (t) => {
+  const pg = new PGlite()
+  t.after(() => pg.close())
+  await pg.exec(`
+    create table users (id text primary key, name text not null, role text not null, created_at bigint not null);
+    create table ai_playlist_quotas (scope text primary key, window_start bigint not null, attempts integer not null);
+  `)
+  const db = drizzle(pg, { schema })
+  const listeners = ['listener-a', 'listener-b', 'listener-c', 'listener-d', 'listener-e', 'listener-f']
+  const now = 1_800_000_000_000
+  await pg.query('insert into users (id, name, role, created_at) values ($1, $2, $3, $4)', ['owner', 'Владелец', 'owner', now])
+  for (const id of listeners) {
+    await pg.query('insert into users (id, name, role, created_at) values ($1, $2, $3, $4)', [id, id, 'user', now])
+  }
+
+  const runtime = { ...config, db: { url: '' }, session: { password: 'fixture-session' } }
+  const globals = {
+    aiPlaylistPreviewKey, reserveAiPlaylistAttempt, schema, createError, defineEventHandler, getHeader, setHeader,
+    useDb: () => db,
+    useRuntimeConfig: () => runtime,
+    useStorage: () => ({ getItem: async () => rules }),
+    requireUserSession: async (event: H3Event) => {
+      const id = getHeader(event, 'x-test-user')
+      if (!id) throw createError({ statusCode: 401 })
+      return { user: { id } }
+    },
+  }
+  Object.assign(globalThis, globals)
+  t.after(() => {
+    for (const name of Object.keys(globals).concat('requireUserId')) Reflect.deleteProperty(globalThis, name)
+  })
+  const { requireUserId } = await import('../server/utils/users.ts')
+  Object.assign(globalThis, { requireUserId })
+  const { default: get } = await import('../server/api/ai-playlist/suggestions.get.ts')
+  const { default: post } = await import('../server/api/ai-playlist/suggestions.post.ts')
+  const app = createApp().use(createRouter().get('/', get).post('/', post))
+  const server = createServer(toNodeListener(app)).listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const request = globalThis.fetch
+  const send = (method: 'GET' | 'POST', id?: string, payload: unknown = body) => request(`http://127.0.0.1:${address.port}/`, {
+    method,
+    headers: { 'content-type': 'application/json', ...(id && { 'x-test-user': id }) },
+    ...(method === 'POST' && { body: JSON.stringify(payload) }),
+  })
+  const gemini = t.mock.method(globalThis, 'fetch', async () => response(JSON.stringify(result)))
+  t.mock.method(Date, 'now', () => now)
+
+  assert.equal((await send('GET')).status, 401)
+  assert.equal((await send('POST')).status, 401)
+  const assertUnavailable = async (id: string) => {
+    assert.deepEqual(await (await send('GET', id)).json(), { available: false })
+    assert.equal((await send('POST', id)).status, 403)
+  }
+  await assertUnavailable('deleted-user')
+  runtime.aiPlaylistPreview = ''
+  await assertUnavailable('owner')
+  runtime.aiPlaylistPreview = 'enabled'
+  runtime.geminiApiKey = ''
+  await assertUnavailable('owner')
+  runtime.geminiApiKey = key
+  assert.equal(gemini.mock.callCount(), 0)
+
+  for (const id of ['owner', listeners[0]!]) {
+    assert.deepEqual(await (await send('GET', id)).json(), { available: true })
+    assert.equal((await send('POST', id, { ...body, consent: undefined })).status, 400)
+    for (let attempt = 0; attempt < 3; attempt++) assert.equal((await send('POST', id)).status, 200)
+    assert.equal((await send('POST', id)).status, 429)
+  }
+  for (let attempt = 0; attempt < 14; attempt++) {
+    assert.equal((await send('POST', listeners[1 + Math.floor(attempt / 3)]!)).status, 200)
+  }
+  assert.equal((await send('POST', listeners[5]!)).status, 429)
+  assert.equal(gemini.mock.callCount(), 20)
 })
 
 test('согласие, поля, контакты и размер запроса проверяются до квоты и Gemini', async () => {
