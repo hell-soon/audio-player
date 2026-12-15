@@ -10,7 +10,8 @@
       "agent/home-cover-backdrop": false,
       "agent/ai-playlist-draft": false,
       "agent/ai-playlist-curator": false,
-      "agent/ai-playlist-beta": false
+      "agent/ai-playlist-beta": false,
+      "agent/ai-playlist-account-gate": false
     }
   }
 }

@@ -2,7 +2,8 @@ import { eq, sql } from 'drizzle-orm'
 import { previewKey } from '../music-curator/preview.ts'
 
 export async function aiPlaylistPreviewKey(userId: string) {
-  const key = previewKey(useRuntimeConfig(), userId)
+  if (!userId) return
+  const key = previewKey(useRuntimeConfig())
   if (!key) return
   try {
     const user = await useDb().query.users.findFirst({ where: eq(schema.users.id, userId), columns: { id: true } })

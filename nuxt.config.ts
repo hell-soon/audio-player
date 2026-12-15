@@ -81,7 +81,6 @@ export default defineNuxtConfig({
   runtimeConfig: {
     geminiApiKey: '',
     aiPlaylistPreview: '',
-    aiPlaylistPreviewUserIds: '',
     public: {
       appVersion: pkg.version ?? '0.0.0',
       commit: (process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7),

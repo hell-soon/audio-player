@@ -5,15 +5,11 @@ import { aiPlaylistSongKey } from '../../shared/utils/ai-playlist-text.ts'
 
 interface PreviewConfig {
   aiPlaylistPreview: unknown
-  aiPlaylistPreviewUserIds: unknown
   geminiApiKey: unknown
 }
 
-export function previewKey(config: PreviewConfig, userId: string): string | undefined {
-  if (!userId || config.aiPlaylistPreview !== 'enabled'
-    || typeof config.aiPlaylistPreviewUserIds !== 'string'
-    || !config.aiPlaylistPreviewUserIds.split(',').some(id => id.trim() === userId)
-    || typeof config.geminiApiKey !== 'string') return
+export function previewKey(config: PreviewConfig): string | undefined {
+  if (config.aiPlaylistPreview !== 'enabled' || typeof config.geminiApiKey !== 'string') return
 
   return config.geminiApiKey.trim() || undefined
 }
