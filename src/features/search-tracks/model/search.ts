@@ -114,5 +114,17 @@ export function useTrackSearch() {
     timer = setTimeout(run, filter.value === 'lyrics' ? 700 : 350)
   }
 
-  return { query, filter, result, lyricsResult, loading, error, run, schedule, recent, suggestions, suggest, remember, forget }
+  function clearResults() {
+    clearTimeout(timer)
+    clearTimeout(suggestTimer)
+    requestId++
+    suggestId++
+    result.value = null
+    lyricsResult.value = null
+    suggestions.value = []
+    loading.value = false
+    error.value = ''
+  }
+
+  return { query, filter, result, lyricsResult, loading, error, run, schedule, recent, suggestions, suggest, remember, forget, clearResults }
 }

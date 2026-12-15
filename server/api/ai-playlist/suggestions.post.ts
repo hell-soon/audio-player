@@ -1,6 +1,7 @@
 import { generateSuggestions, PreviewError, previewUnavailable } from '../../music-curator/preview.ts'
+import { hasSuggestionProof, suggestionProof } from '../../music-curator/suggestion-proof.ts'
 
-const bodyLimit = 8192
+const bodyLimit = 48 * 1024
 
 export default defineEventHandler(async (event) => {
   const userId = await requireUserId(event)
@@ -11,28 +12,48 @@ export default defineEventHandler(async (event) => {
   if (getHeader(event, 'content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
     throw createError({ statusCode: 415, message: 'Ожидается запрос в формате JSON' })
   }
-  // Длина обязательна: h3 v1 читает тело целиком. Запросы с transfer-encoding не принимаем.
-  const length = getHeader(event, 'content-length') ?? ''
-  if (!/^\d+$/.test(length) || getHeader(event, 'transfer-encoding')) {
-    throw createError({ statusCode: 411, message: 'Укажите размер запроса' })
+  const lengthHeader = getHeader(event, 'content-length')
+  const length = lengthHeader === undefined ? undefined : Number(lengthHeader)
+  const tooLarge = () => createError({ statusCode: 413, message: 'Запрос слишком длинный' })
+  if (length !== undefined && length > bodyLimit) throw tooLarge()
+  const invalidBody = () => createError({ statusCode: 400, message: 'Не удалось прочитать музыкальные пожелания' })
+  if (lengthHeader !== undefined && !/^\d+$/.test(lengthHeader)) throw invalidBody()
+
+  // Node-адаптер Nitro на Vercel передаёт поток. Не обращаемся к req.body:
+  // геттер платформы и readRawBody могут прочитать его целиком.
+  const chunks: Buffer[] = []
+  let bytes = 0
+  try {
+    for await (const chunk of event.node.req.iterator({ destroyOnReturn: false })) {
+      bytes += chunk.length
+      if (bytes > bodyLimit) break
+      chunks.push(chunk)
+    }
   }
-  if (Number(length) > bodyLimit) throw createError({ statusCode: 413, message: 'Запрос слишком длинный' })
+  catch { throw invalidBody() }
+  if (bytes > bodyLimit) throw tooLarge()
+  if (!bytes || (length !== undefined && length !== bytes)) throw invalidBody()
 
   let body: unknown
   try {
-    const raw = await readRawBody(event, false)
-    if (!raw || raw.length > bodyLimit || raw.length !== Number(length)) throw new Error()
-    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw))
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes)))
   }
   catch {
-    throw createError({ statusCode: 400, message: 'Не удалось прочитать музыкальные пожелания' })
+    throw invalidBody()
   }
 
+  const secret = useRuntimeConfig(event).session.password
+  if (!secret) throw createError({ statusCode: 503, message: previewUnavailable })
   try {
-    return await generateSuggestions(key, body, {
+    const result = await generateSuggestions(key, body, {
       reserve: () => reserveAiPlaylistAttempt(userId),
       instructions: () => useStorage('assets:server').getItem<string>('music-curator:suggestions.md'),
+      verify: song => hasSuggestionProof(secret, userId, song),
     })
+    return {
+      ...result,
+      suggestions: result.suggestions.map(song => ({ ...song, proof: suggestionProof(secret, userId, song) })),
+    }
   }
   catch (error) {
     if (error instanceof PreviewError) throw createError({ statusCode: error.statusCode, message: error.message })

@@ -1,5 +1,7 @@
-export const AI_PLAYLIST_CONSENT = 'gemini-music-preview-v1'
-export const AI_PLAYLIST_COUNTS = [20, 30, 50] as const
+export const AI_PLAYLIST_CONSENT = 'gemini-music-preview-v2'
+export const AI_PLAYLIST_COUNTS = [20, 30, 40, 50] as const
+export const AI_PLAYLIST_MAX = 50
+export const AI_PLAYLIST_CHANGES = ['darker', 'electronic', 'less-familiar', 'add', 'replace'] as const
 export const AI_PLAYLIST_FAMILIARITY = ['new', 'balanced', 'familiar'] as const
 export const AI_PLAYLIST_LANGUAGES = {
   ru: 'Русский',
@@ -46,4 +48,18 @@ export interface AiPlaylistSuggestions {
   title: string
   description: string
   suggestions: AiPlaylistSuggestion[]
+}
+
+export interface AiPlaylistProposedSong extends AiPlaylistSuggestion {
+  proof: string
+}
+
+export interface AiPlaylistProposal extends AiPlaylistSuggestions {
+  suggestions: AiPlaylistProposedSong[]
+}
+
+export interface AiPlaylistRevision {
+  kind: typeof AI_PLAYLIST_CHANGES[number]
+  previous: AiPlaylistProposedSong[]
+  target?: number
 }

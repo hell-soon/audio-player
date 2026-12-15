@@ -1,72 +1,141 @@
 <script setup lang="ts">
-import { CarFront, ChevronDown, Copy, Headphones, Layers, ListMusic, Shuffle, Sparkles, X } from 'lucide-vue-next'
-import { AI_PLAYLIST_CONSENT, AI_PLAYLIST_LANGUAGES, AI_PLAYLIST_TEXT_LIMIT } from '#shared/types/ai-playlist'
-import type { AiPlaylistRequest, AiPlaylistSuggestion, AiPlaylistSuggestions } from '#shared/types/ai-playlist'
-import { UiButton, UiIconButton, UiInput, UiSkeleton, UiTextarea } from '@/shared/ui'
+import { CarFront, ChevronDown, Headphones, Layers, ListMusic, Shuffle, Sparkles } from 'lucide-vue-next'
+import { AI_PLAYLIST_CONSENT, AI_PLAYLIST_COUNTS, AI_PLAYLIST_LANGUAGES, AI_PLAYLIST_MAX, AI_PLAYLIST_TEXT_LIMIT } from '#shared/types/ai-playlist'
+import type { AiPlaylistProposal, AiPlaylistRequest, AiPlaylistRevision } from '#shared/types/ai-playlist'
+import { UiButton, UiInput, UiSkeleton, UiTextarea } from '@/shared/ui'
+import { aiPlaylistDraftKey, emptyRequest, readDraft, readRequest, updateDraft } from '../model/draft'
+import type { Draft, DraftSong, Review } from '../model/draft'
 import { aiPlaylistTastesKey, emptyAiPlaylistTastes, readAiPlaylistTastes } from '../model/tastes'
+import AiSuggestionRow from './AiSuggestionRow.vue'
 
 const endpoint = '/api/ai-playlist/suggestions'
-const unavailable = 'Подбор ИИ доступен участникам закрытого превью.'
 const ideas = [
   { icon: Headphones, label: 'Ночь в стиле артиста', prompt: 'Музыка для ночной прогулки в стиле ' },
   { icon: CarFront, label: 'Для долгой поездки', prompt: 'Музыка для долгой поездки: плавное начало и больше ритма к середине' },
   { icon: Sparkles, label: 'В любимом жанре', prompt: 'Хочу открыть новые треки в жанре ' },
-  { icon: Shuffle, label: 'Удиви меня', prompt: 'Удиви меня: собери плейлист с неожиданными сочетаниями жанров' },
+  { icon: Shuffle, label: 'Удиви меня', prompt: 'Удиви меня: предложи песни с неожиданными сочетаниями жанров' },
 ]
-
-type PreviewState =
-  | { status: 'empty' | 'loading' }
-  | { status: 'error', message: string }
-  | { status: 'ready', result: AiPlaylistSuggestions }
+const changes = [
+  { kind: 'darker', label: 'Сделать мрачнее' },
+  { kind: 'electronic', label: 'Больше электроники' },
+  { kind: 'less-familiar', label: 'Меньше знакомых' },
+  { kind: 'add', label: '+10 треков' },
+] as const
+const groups = [
+  { status: 'pending', title: 'Не проверены' },
+  { status: 'verified', title: 'Проверены мной' },
+  { status: 'unsuitable', title: 'Не подходят' },
+  { status: 'rejected', title: 'Отклонены' },
+] as const
 
 const { user } = useUserSession()
 const form = ref<HTMLFormElement>()
 const previewHeading = ref<HTMLHeadingElement>()
-const request = reactive<Omit<AiPlaylistRequest, 'tastes'>>({ prompt: '', count: 30, familiarity: 'new', onlyArtist: '' })
+const changeConsent = ref<HTMLElement>()
+const request = reactive<Omit<AiPlaylistRequest, 'tastes'>>({ ...emptyRequest() })
 const tastes = ref(emptyAiPlaylistTastes())
 const consent = ref(false)
 const access = ref<'checking' | 'available' | 'closed' | 'error'>('checking')
-const state = shallowRef<PreviewState>({ status: 'empty' })
-const copyStatus = ref('')
+const draft = shallowRef<Draft | null>(null)
+const message = ref('')
+const draftStatus = ref('')
+const savedInBrowser = ref(false)
+const generation = shallowRef<AbortController>()
+const change = shallowRef<{ kind: AiPlaylistRevision['kind'], label: string, target?: DraftSong }>()
 let storageKey: string | undefined
-let generation: AbortController | undefined
+let tastesKey: string | undefined
 
-const busy = computed(() => state.value.status === 'loading')
-const result = computed(() => state.value.status === 'ready' ? state.value.result : undefined)
-const canGenerate = computed(() => access.value === 'available' && consent.value && Boolean(request.prompt.trim()) && !busy.value)
+const busy = computed(() => !!generation.value)
+const canGenerate = computed(() => access.value === 'available' && consent.value && !!request.prompt.trim() && !busy.value)
+const rows = computed(() => draft.value?.rows ?? [])
+const groupedRows = computed(() => groups.map(group => ({ ...group, rows: rows.value.filter(row => row.review.status === group.status) })))
+const verifiedCount = computed(() => groupedRows.value.find(group => group.status === 'verified')?.rows.length ?? 0)
+const hasAlternatives = computed(() => rows.value.some(row => row.review.status === 'pending' && !row.keep))
 
-watch([request, tastes], () => { consent.value = false }, { deep: true, flush: 'sync' })
-watch(tastes, (value) => {
+function saveDraft(announce = false) {
   if (!storageKey) return
   try {
-    localStorage.setItem(storageKey, JSON.stringify(value))
+    localStorage.setItem(storageKey, JSON.stringify({ request: readRequest(request), draft: draft.value }))
+    savedInBrowser.value = true
+    if (announce) draftStatus.value = 'Черновик сохранён в этом браузере.'
   }
   catch {
-    // Поля остаются доступны на странице, даже если браузер запретил хранилище.
+    savedInBrowser.value = false
+    draftStatus.value = 'Браузер не смог сохранить черновик.'
+  }
+}
+
+function restoreDraft(raw: string | null) {
+  const key = storageKey
+  storageKey = undefined
+  try {
+    const data = JSON.parse(raw ?? 'null')
+    Object.assign(request, readRequest(data?.request))
+    draft.value = readDraft(data?.draft)
+    savedInBrowser.value = !!raw
+  }
+  catch {
+    Object.assign(request, emptyRequest())
+    draft.value = null
+    savedInBrowser.value = false
+  }
+  finally {
+    storageKey = key
+  }
+}
+
+watch(request, () => saveDraft(), { flush: 'sync' })
+watch(draft, () => saveDraft(), { flush: 'sync' })
+watch([request, tastes], () => { consent.value = false }, { deep: true, flush: 'sync' })
+watch(tastes, (value) => {
+  if (!tastesKey) return
+  try {
+    localStorage.setItem(tastesKey, JSON.stringify(readAiPlaylistTastes(JSON.stringify(value))))
+  }
+  catch {
+    // Поля доступны до ухода со страницы.
   }
 }, { deep: true, flush: 'sync' })
 
+function cancelGeneration() {
+  generation.value?.abort()
+  generation.value = undefined
+  change.value = undefined
+}
+
+function syncDraft(event: StorageEvent) {
+  if (!storageKey || (event.key !== storageKey && event.key !== null)) return
+  cancelGeneration()
+  draftStatus.value = ''
+  restoreDraft(event.newValue)
+}
+
 onMounted(() => {
+  window.addEventListener('storage', syncDraft)
   watch(() => user.value?.id, async (id, _previous, onCleanup) => {
-    generation?.abort()
-    generation = undefined
+    cancelGeneration()
     consent.value = false
-    state.value = { status: 'empty' }
-    copyStatus.value = ''
-    Object.assign(request, { prompt: '', count: 30, familiarity: 'new', onlyArtist: '' })
-
+    message.value = ''
+    draftStatus.value = ''
     storageKey = undefined
-    const key = id ? aiPlaylistTastesKey(id) : undefined
-    try {
-      tastes.value = readAiPlaylistTastes(key ? localStorage.getItem(key) : null)
-      storageKey = key
-    }
-    catch {
-      tastes.value = emptyAiPlaylistTastes()
-    }
-
+    tastesKey = undefined
+    restoreDraft(null)
+    tastes.value = emptyAiPlaylistTastes()
     access.value = id ? 'checking' : 'closed'
     if (!id) return
+
+    storageKey = aiPlaylistDraftKey(id)
+    tastesKey = aiPlaylistTastesKey(id)
+    try {
+      restoreDraft(localStorage.getItem(storageKey))
+      tastesKey = undefined
+      tastes.value = readAiPlaylistTastes(localStorage.getItem(aiPlaylistTastesKey(id)))
+    }
+    catch {
+      draftStatus.value = 'Хранилище браузера недоступно.'
+    }
+    tastesKey = aiPlaylistTastesKey(id)
+
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     try {
@@ -79,62 +148,113 @@ onMounted(() => {
   }, { immediate: true, flush: 'sync' })
 })
 
-onBeforeUnmount(() => generation?.abort())
+onBeforeUnmount(() => {
+  window.removeEventListener('storage', syncDraft)
+  cancelGeneration()
+})
+
+function clearDraft() {
+  cancelGeneration()
+  consent.value = false
+  message.value = ''
+  draftStatus.value = ''
+  restoreDraft(null)
+  if (!storageKey) return
+  try {
+    localStorage.removeItem(storageKey)
+  }
+  catch {
+    draftStatus.value = 'Браузер не смог удалить сохранённый черновик.'
+  }
+}
 
 function fillPrompt(prompt: string) {
   request.prompt = prompt
   form.value?.querySelector('textarea')?.focus()
 }
 
-async function assemble() {
-  if (!canGenerate.value) return
-  const body = { ...request, tastes: { ...tastes.value, languages: [...tastes.value.languages] }, consent: AI_PLAYLIST_CONSENT }
-  const controller = new AbortController()
-  generation = controller
+function askChange(kind: AiPlaylistRevision['kind'], label: string, target?: DraftSong) {
   consent.value = false
-  copyStatus.value = ''
-  state.value = { status: 'loading' }
+  message.value = ''
+  change.value = { kind, label, target }
+  void nextTick(() => changeConsent.value?.focus())
+}
+
+function confirmChange() {
+  const action = change.value
+  const current = draft.value
+  if (!action || !current || busy.value || access.value !== 'available') return
+  const target = action.target && current.rows.findIndex(row => row.song.proof === action.target?.song.proof)
+  if (target === -1) return
+  void generate(current.request, {
+    kind: action.kind,
+    previous: current.rows.map(row => row.song),
+    ...(target !== undefined && { target }),
+  })
+}
+
+async function generate(input: AiPlaylistRequest, revision?: AiPlaylistRevision) {
+  const controller = new AbortController()
+  generation.value = controller
+  consent.value = false
+  change.value = undefined
+  message.value = ''
+  draftStatus.value = ''
   try {
-    const response = await $fetch<AiPlaylistSuggestions>(endpoint, { method: 'POST', body, signal: controller.signal, retry: 0 })
+    const body = { ...input, consent: AI_PLAYLIST_CONSENT, ...(revision && { revision }) }
+    const response = await $fetch<AiPlaylistProposal>(endpoint, { method: 'POST', body, signal: controller.signal, retry: 0 })
     if (controller.signal.aborted) return
-    state.value = { status: 'ready', result: response }
+    const next = updateDraft(draft.value, response, { ...readRequest(input), tastes: input.tastes }, revision)
+    if (!next) {
+      message.value = 'Новых подходящих предложений не нашлось.'
+      return
+    }
+    draft.value = next
     await nextTick()
     const heading = previewHeading.value
-    if (!controller.signal.aborted && heading && heading.getBoundingClientRect().top >= window.innerHeight) {
+    if (!revision && !controller.signal.aborted && heading && heading.getBoundingClientRect().top >= window.innerHeight) {
       heading.scrollIntoView({ block: 'center' })
     }
   }
   catch (error) {
     if (controller.signal.aborted) return
     const status = (error as { statusCode?: number }).statusCode
-    const message = status === 429
+    message.value = status === 429
       ? 'Лимит генерации исчерпан. Попробуйте позже.'
       : status === 400
-        ? 'Проверьте музыкальные пожелания. Уберите ссылки, контакты и личные данные.'
+        ? 'Проверьте музыкальные пожелания. Если черновик устарел, запросите новый список.'
         : 'Не удалось получить предложения. Попробуйте позже.'
     if (status === 403 || status === 401) access.value = 'closed'
-    state.value = { status: 'error', message }
   }
   finally {
-    if (generation === controller) generation = undefined
+    if (generation.value === controller) generation.value = undefined
   }
 }
 
-function removeSuggestion(suggestion: AiPlaylistSuggestion) {
-  if (!result.value) return
-  state.value = { status: 'ready', result: { ...result.value, suggestions: result.value.suggestions.filter(item => item !== suggestion) } }
-  copyStatus.value = ''
+function assemble() {
+  if (!canGenerate.value) return
+  void generate({ ...request, tastes: { ...tastes.value, languages: [...tastes.value.languages] } })
 }
 
-async function copySuggestions(items: AiPlaylistSuggestion[]) {
-  const id = user.value?.id
-  const current = result.value
+function markSong(item: DraftSong, review: Review) {
+  if (!draft.value) return
+  draft.value = { ...draft.value, rows: rows.value.map(row => row === item ? { song: row.song, review } : row) }
+}
+
+function toggleKeep(item: DraftSong) {
+  if (!draft.value) return
+  draft.value = { ...draft.value, rows: rows.value.map(row => row === item ? { ...row, keep: row.keep ? undefined : true } : row) }
+}
+
+async function copySuggestions() {
+  const current = draft.value
+  if (!current) return
   try {
-    await navigator.clipboard.writeText(items.map(item => `${item.artist} — ${item.title}`).join('\n'))
-    if (id === user.value?.id && result.value === current) copyStatus.value = items.length === 1 ? 'Поисковый запрос скопирован' : 'Список скопирован'
+    await navigator.clipboard.writeText(current.rows.map(({ song }) => `${song.artist} — ${song.title}`).join('\n'))
+    if (draft.value === current) draftStatus.value = 'Список скопирован.'
   }
   catch {
-    if (id === user.value?.id && result.value === current) copyStatus.value = 'Не удалось скопировать. Выделите название и исполнителя вручную.'
+    if (draft.value === current) draftStatus.value = 'Не удалось скопировать список.'
   }
 }
 </script>
@@ -144,15 +264,15 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
     <nav class="ai-playlist__breadcrumb" aria-label="Хлебные крошки">
       <NuxtLink to="/library">Библиотека</NuxtLink>
       <span aria-hidden="true">/</span>
-      <span aria-current="page">ИИ-плейлист</span>
+      <span aria-current="page">Подбор с ИИ</span>
     </nav>
 
     <div class="ai-playlist__columns">
       <div class="ai-playlist__request">
-        <h1><Sparkles aria-hidden="true" /> Собрать с ИИ</h1>
+        <h1><Sparkles aria-hidden="true" /> Подбор музыки с ИИ</h1>
         <section class="ai-playlist__panel ai-playlist__form-panel">
           <form ref="form" class="ai-playlist__form" @submit.prevent="assemble">
-            <h2>Какую музыку хочется?</h2>
+            <h2>1. Опишите, что хочется услышать</h2>
             <UiTextarea
               v-model="request.prompt"
               aria-label="Какую музыку хочется?"
@@ -164,9 +284,7 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
               <label class="ai-playlist__select">
                 <Layers aria-hidden="true" />
                 <select v-model="request.count" aria-label="Количество треков">
-                  <option :value="20">20 треков</option>
-                  <option :value="30">30 треков</option>
-                  <option :value="50">50 треков</option>
+                  <option v-for="count in AI_PLAYLIST_COUNTS" :key="count" :value="count">{{ count }} треков</option>
                 </select>
                 <ChevronDown aria-hidden="true" />
               </label>
@@ -219,11 +337,10 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
               </label>
             </template>
             <UiButton class="ai-playlist__primary" variant="primary" size="lg" type="submit" :loading="busy" :disabled="!canGenerate" block>
-              Собрать плейлист
+              {{ draft ? 'Запросить новый список' : 'Получить предложения' }}
             </UiButton>
-            <p v-if="access === 'closed'" class="ai-playlist__note">{{ unavailable }}</p>
+            <p v-if="access === 'closed'" class="ai-playlist__note">Подбор ИИ доступен участникам закрытого превью.</p>
             <p v-if="access === 'error'" class="ai-playlist__note" role="alert">Не удалось проверить доступ к превью. Обновите страницу.</p>
-            <p v-if="state.status === 'error'" class="ai-playlist__note ai-playlist__error" role="alert">{{ state.message }}</p>
           </form>
 
           <div class="ai-playlist__ideas">
@@ -238,47 +355,76 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
         </section>
       </div>
 
-      <section class="ai-playlist__panel ai-playlist__preview" aria-labelledby="ai-preview-title" :aria-busy="busy">
+      <section class="ai-playlist__panel ai-playlist__preview" aria-labelledby="ai-preview-title">
         <header class="ai-playlist__preview-head">
           <div class="ai-playlist__art" aria-hidden="true"><ListMusic /></div>
           <div class="ai-playlist__summary">
-            <h2 id="ai-preview-title" ref="previewHeading">{{ result?.title ?? 'Черновик плейлиста' }}</h2>
-            <p>Предложения ИИ · требуют проверки</p>
-            <p v-if="result">{{ result.description }}</p>
-            <p v-if="busy" role="status">Собираем предложения…</p>
+            <h2 id="ai-preview-title" ref="previewHeading">2. Проверьте предложения</h2>
+            <template v-if="draft">
+              <h3>{{ draft.title }}</h3>
+              <p>{{ draft.description }}</p>
+              <p>{{ rows.length }} в списке · {{ verifiedCount }} проверено вами</p>
+            </template>
+            <p v-if="busy" role="status">Запрашиваем предложения…</p>
+            <UiButton v-if="busy" size="sm" @click="cancelGeneration">Отменить запрос</UiButton>
+            <p v-if="message" class="ai-playlist__error" role="alert">{{ message }}</p>
           </div>
         </header>
 
-        <ul v-if="result?.suggestions.length" class="ai-playlist__tracks" aria-label="Предложения ИИ">
-          <li v-for="item in result.suggestions" :key="JSON.stringify([item.artist, item.title])" class="ai-playlist__track">
-            <span class="ai-playlist__track-text selectable">
-              <strong>{{ item.title }}</strong>
-              <span>{{ item.artist }}</span>
-              <small>Язык не подтверждён</small>
-            </span>
-            <UiIconButton size="sm" :label="`Скопировать запрос «${item.title}»`" @click="copySuggestions([item])">
-              <Copy aria-hidden="true" />
-            </UiIconButton>
-            <UiIconButton size="sm" :label="`Убрать «${item.title}»`" @click="removeSuggestion(item)">
-              <X aria-hidden="true" />
-            </UiIconButton>
-          </li>
-        </ul>
+        <template v-if="draft">
+          <p class="ai-playlist__note">Найдите запись в поиске, проверьте, что песня существует, и определите язык вокала или отсутствие вокала.</p>
+          <div v-if="access === 'available'" class="ai-playlist__actions ai-playlist__changes" role="group" aria-label="Уточнить предложения">
+            <UiButton
+              v-for="option in changes"
+              :key="option.kind"
+              size="sm"
+              :disabled="busy || (option.kind === 'add' ? rows.length >= AI_PLAYLIST_MAX : !hasAlternatives)"
+              @click="askChange(option.kind, option.label)"
+            >
+              {{ option.label }}
+            </UiButton>
+          </div>
+          <div v-if="change" ref="changeConsent" class="ai-playlist__consent" tabindex="-1">
+            <strong>{{ change.label }}</strong>
+            <p class="ai-playlist__note">Google Gemini получит исходные пожелания и свои предыдущие предложения.</p>
+            <div class="ai-playlist__actions ai-playlist__changes">
+              <UiButton size="sm" variant="primary" @click="confirmChange">Согласен, отправить уточнение</UiButton>
+              <UiButton size="sm" @click="change = undefined">Отменить уточнение</UiButton>
+            </div>
+          </div>
+
+          <section v-for="group in groupedRows.filter(group => group.rows.length)" :key="group.status" class="ai-playlist__group">
+            <h3>{{ group.title }} · {{ group.rows.length }}</h3>
+            <ul class="ai-playlist__tracks">
+              <AiSuggestionRow
+                v-for="item in group.rows"
+                :key="item.song.proof"
+                :item="item"
+                :user-id="user?.id ?? ''"
+                :can-replace="access === 'available' && !busy"
+                @review="markSong(item, $event)"
+                @keep="toggleKeep(item)"
+                @replace="askChange('replace', `Заменить «${item.song.title}»`, item)"
+              />
+            </ul>
+          </section>
+
+          <footer class="ai-playlist__draft">
+            <h3>3. Сохраните черновик</h3>
+            <p v-if="savedInBrowser" class="ai-playlist__note">Правки сохраняются в этом браузере для вашего аккаунта.</p>
+            <div class="ai-playlist__actions">
+              <UiButton @click="saveDraft(true)">Сохранить черновик</UiButton>
+              <UiButton @click="copySuggestions">Скопировать список</UiButton>
+              <UiButton variant="ghost" @click="clearDraft">Очистить черновик</UiButton>
+            </div>
+          </footer>
+        </template>
         <div v-else-if="busy" class="ai-playlist__loading" aria-hidden="true">
           <UiSkeleton v-for="row in 6" :key="row" height="48px" />
         </div>
-        <p v-else class="ai-playlist__empty">
-          {{ result ? 'В списке нет предложений. Можно уточнить пожелания и попробовать ещё раз.' : 'Здесь появятся названия песен и исполнители для ручной проверки.' }}
-        </p>
-
-        <template v-if="result?.suggestions.length">
-          <p class="ai-playlist__note">Скопируйте запрос и вручную найдите запись в обычном поиске. Проверьте язык и наличие вокала.</p>
-          <p v-if="copyStatus" class="ai-playlist__note" role="status">{{ copyStatus }}</p>
-          <footer class="ai-playlist__actions">
-            <UiButton class="ai-playlist__action" @click="copySuggestions(result.suggestions)">Скопировать список</UiButton>
-            <UiButton class="ai-playlist__action" variant="primary" to="/search">Открыть поиск</UiButton>
-          </footer>
-        </template>
+        <p v-else class="ai-playlist__empty">Здесь появятся названия песен и исполнители для ручной проверки.</p>
+        <UiButton v-if="!draft && request.prompt" variant="ghost" @click="clearDraft">Очистить запрос</UiButton>
+        <p v-if="draftStatus" class="ai-playlist__note" role="status">{{ draftStatus }}</p>
       </section>
     </div>
   </div>
@@ -558,41 +704,22 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
   }
 
   &__tracks {
-    max-height: 336px;
-    overflow: auto;
-    overscroll-behavior-y: contain;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  &__track {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 56px;
-    padding: var(--space-2);
-    border-bottom: 1px solid var(--c-glass-border);
-
-    @include hover {
-      background: var(--c-surface);
-    }
+  &__group h3, &__draft h3, &__summary h3 {
+    margin: var(--space-2) 0;
+    font-size: var(--fs-md);
+    overflow-wrap: anywhere;
   }
 
-  &__track-text {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    line-height: 1.3;
-
-    > * {
-      overflow-wrap: anywhere;
-    }
-
-    span, small {
-      color: var(--c-text-muted);
-      font-size: var(--fs-sm);
-    }
+  &__consent {
+    padding: var(--space-3);
+    border: 1px solid var(--c-glass-border);
+    border-radius: var(--radius-md);
+    overflow-wrap: anywhere;
   }
 
   &__loading {
@@ -631,10 +758,19 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
     justify-content: flex-end;
     gap: var(--space-2);
     padding-top: var(--space-3);
+
+    .ui-button {
+      max-width: 100%;
+      height: auto;
+      min-height: 32px;
+      padding-block: var(--space-2);
+      white-space: normal;
+    }
   }
 
-  &__action {
-    border-radius: var(--radius-md);
+  &__changes {
+    justify-content: flex-start;
+    padding-top: 0;
   }
 
   @include down(md) {
@@ -648,11 +784,6 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
       max-width: 180px;
     }
 
-    &__track {
-      gap: var(--space-1);
-      padding-inline: 0;
-    }
-
     &__actions .ui-button {
       flex: 1 1 auto;
       min-height: 44px;
@@ -661,11 +792,7 @@ async function copySuggestions(items: AiPlaylistSuggestion[]) {
 
   @include down(sm) {
     &__preview-head {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    &__art {
-      max-width: 148px;
+      grid-template-columns: minmax(0, 64px) minmax(0, 1fr);
     }
   }
 

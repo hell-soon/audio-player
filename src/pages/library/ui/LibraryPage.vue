@@ -137,7 +137,7 @@ const { data: likedCovers } = useLikedCovers()
           <template #icon>
             <Sparkles />
           </template>
-          Собрать с ИИ
+          Подбор с ИИ
         </UiButton>
         <ImportPlaylistsButton />
         <ImportLikesButton />

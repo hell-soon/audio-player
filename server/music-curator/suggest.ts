@@ -1,16 +1,20 @@
 import {
+  AI_PLAYLIST_CHANGES,
   AI_PLAYLIST_CONSENT,
   AI_PLAYLIST_COUNTS,
   AI_PLAYLIST_FAMILIARITY,
   AI_PLAYLIST_INSTRUMENTAL,
   AI_PLAYLIST_LANGUAGES,
+  AI_PLAYLIST_MAX,
   AI_PLAYLIST_TEXT_LIMIT,
 } from '../../shared/types/ai-playlist.ts'
 import type {
   AiPlaylistLanguage,
+  AiPlaylistRevision,
   AiPlaylistRequest,
   AiPlaylistSuggestions,
 } from '../../shared/types/ai-playlist.ts'
+import { aiPlaylistInputText, aiPlaylistNameKey, aiPlaylistOutputText, aiPlaylistSongKey } from '../../shared/utils/ai-playlist-text.ts'
 
 function hasFields(value: unknown, required: string[], optional: string[] = []): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -26,31 +30,24 @@ function isLanguage(value: unknown): value is AiPlaylistLanguage {
   return typeof value === 'string' && Object.hasOwn(AI_PLAYLIST_LANGUAGES, value)
 }
 
-const linkOrContact = /@|(?:https?:\/\/|www\.|(?:spotify|yandex|mailto):)|\b[\p{L}\d-]+\.(?:com|net|org|ru|io|me|app)\b/iu
-const privatePattern = /(?:\+?\d[\s().-]*){7,}|\b[A-Z0-9_-]{20,}\b/i
-
-function inputText(value: unknown, limit: number): string | undefined {
-  if (typeof value !== 'string' || value.length > limit) return
-  const text = value.normalize('NFKC').replace(/\s+/gu, ' ').trim()
-  if (text.length > limit || /[\p{Cc}\p{Cf}]/u.test(text) || linkOrContact.test(text) || privatePattern.test(text)) return
-  return text
-}
-
-export function parseSuggestionRequest(body: unknown): AiPlaylistRequest | undefined {
-  if (!hasFields(body, ['prompt', 'count', 'familiarity', 'onlyArtist', 'tastes', 'consent'])
+export function parseSuggestionRequest(body: unknown): (AiPlaylistRequest & { revision?: AiPlaylistRevision }) | undefined {
+  if (!hasFields(body, ['prompt', 'count', 'familiarity', 'onlyArtist', 'tastes', 'consent'], ['revision'])
     || body.consent !== AI_PLAYLIST_CONSENT
     || !isOneOf(AI_PLAYLIST_COUNTS, body.count)
     || !isOneOf(AI_PLAYLIST_FAMILIARITY, body.familiarity)
     || !hasFields(body.tastes, ['genres', 'references', 'languages', 'instrumental'])) return
 
-  const prompt = inputText(body.prompt, AI_PLAYLIST_TEXT_LIMIT.prompt)
-  const onlyArtist = inputText(body.onlyArtist, AI_PLAYLIST_TEXT_LIMIT.artist)
+  const prompt = aiPlaylistInputText(body.prompt, AI_PLAYLIST_TEXT_LIMIT.prompt)
+  const onlyArtist = aiPlaylistInputText(body.onlyArtist, AI_PLAYLIST_TEXT_LIMIT.artist)
   const { tastes } = body
-  const genres = inputText(tastes.genres, AI_PLAYLIST_TEXT_LIMIT.tastes)
-  const references = inputText(tastes.references, AI_PLAYLIST_TEXT_LIMIT.tastes)
+  const genres = aiPlaylistInputText(tastes.genres, AI_PLAYLIST_TEXT_LIMIT.tastes)
+  const references = aiPlaylistInputText(tastes.references, AI_PLAYLIST_TEXT_LIMIT.tastes)
   if (!prompt || onlyArtist === undefined || genres === undefined || references === undefined
     || !Array.isArray(tastes.languages) || tastes.languages.length > Object.keys(AI_PLAYLIST_LANGUAGES).length
     || !tastes.languages.every(isLanguage) || !isOneOf(AI_PLAYLIST_INSTRUMENTAL, tastes.instrumental)) return
+
+  const revision = Object.hasOwn(body, 'revision') ? parseRevision(body.revision) : undefined
+  if (Object.hasOwn(body, 'revision') && !revision) return
 
   return {
     prompt,
@@ -58,10 +55,37 @@ export function parseSuggestionRequest(body: unknown): AiPlaylistRequest | undef
     familiarity: body.familiarity,
     onlyArtist,
     tastes: { genres, references, languages: [...new Set(tastes.languages)], instrumental: tastes.instrumental },
+    ...(revision && { revision }),
   }
 }
 
-export function suggestionSchema(count: AiPlaylistRequest['count']) {
+function parseRevision(value: unknown): AiPlaylistRevision | undefined {
+  if (!hasFields(value, ['kind', 'previous'], ['target']) || !isOneOf(AI_PLAYLIST_CHANGES, value.kind)
+    || !Array.isArray(value.previous) || !value.previous.length || value.previous.length > AI_PLAYLIST_MAX) return
+
+  const target = value.target
+  if (value.kind === 'replace') {
+    if (typeof target !== 'number' || !Number.isInteger(target) || target < 0 || target >= value.previous.length) return
+  }
+  else if (Object.hasOwn(value, 'target') || (value.kind === 'add' && value.previous.length === AI_PLAYLIST_MAX)) return
+
+  const previous: AiPlaylistRevision['previous'] = []
+  const seen = new Set<string>()
+  for (const item of value.previous) {
+    if (!hasFields(item, ['title', 'artist', 'proof'], ['languageHint']) || !aiPlaylistOutputText(item.title, 120)
+      || !aiPlaylistOutputText(item.artist, 100) || typeof item.proof !== 'string' || !/^[\w-]{43}$/.test(item.proof)
+      || (Object.hasOwn(item, 'languageHint') && !isLanguage(item.languageHint))) return
+    const song = { title: item.title, artist: item.artist, proof: item.proof,
+      ...(isLanguage(item.languageHint) && { languageHint: item.languageHint }) }
+    const key = aiPlaylistSongKey(song)
+    if (seen.has(key)) return
+    seen.add(key)
+    previous.push(song)
+  }
+  return { kind: value.kind, previous, ...(typeof target === 'number' && { target }) }
+}
+
+export function suggestionSchema(count: number) {
   return {
     type: 'object',
     additionalProperties: false,
@@ -87,20 +111,12 @@ export function suggestionSchema(count: AiPlaylistRequest['count']) {
   }
 }
 
-function nameKey(text: string) {
-  return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '') || text
-}
-
 function outputText(value: unknown, limit: number): string {
-  if (typeof value !== 'string' || value.length > limit || /[\p{Cc}\p{Cf}<>]/u.test(value) || linkOrContact.test(value)) {
-    throw new Error('Недопустимый текст ответа')
-  }
-  const text = value.trim()
-  if (!text) throw new Error('Пустой текст ответа')
-  return text
+  if (!aiPlaylistOutputText(value, limit)) throw new Error('Недопустимый текст ответа')
+  return value.trim()
 }
 
-export function parseSuggestions(raw: string, request: AiPlaylistRequest): AiPlaylistSuggestions {
+export function parseSuggestions(raw: string, request: Omit<AiPlaylistRequest, 'count'> & { count: number }, excluded: ReadonlySet<string> = new Set()): AiPlaylistSuggestions {
   const data: unknown = JSON.parse(raw)
   if (!hasFields(data, ['title', 'description', 'suggestions'])
     || !Array.isArray(data.suggestions) || data.suggestions.length > request.count) {
@@ -114,7 +130,7 @@ export function parseSuggestions(raw: string, request: AiPlaylistRequest): AiPla
   }
   const seen = new Set<string>()
   const byArtist = new Map<string, number>()
-  const onlyArtist = request.onlyArtist ? nameKey(request.onlyArtist) : ''
+  const onlyArtist = request.onlyArtist ? aiPlaylistNameKey(request.onlyArtist) : ''
 
   for (const item of data.suggestions) {
     if (!hasFields(item, ['title', 'artist'], ['languageHint'])) throw new Error('Недопустимое предложение')
@@ -124,10 +140,10 @@ export function parseSuggestions(raw: string, request: AiPlaylistRequest): AiPla
     if (Object.hasOwn(item, 'languageHint') && !isLanguage(languageHint)) throw new Error('Недопустимый язык')
     if (isLanguage(languageHint) && request.tastes.languages.length && !request.tastes.languages.includes(languageHint)) continue
 
-    const artistKey = nameKey(artist)
-    const key = JSON.stringify([nameKey(title), artistKey])
+    const artistKey = aiPlaylistNameKey(artist)
+    const key = aiPlaylistSongKey({ title, artist })
     const artistCount = byArtist.get(artistKey) ?? 0
-    if (seen.has(key) || (onlyArtist ? artistKey !== onlyArtist : artistCount >= 2)) continue
+    if (excluded.has(key) || seen.has(key) || (onlyArtist ? artistKey !== onlyArtist : artistCount >= 2)) continue
     seen.add(key)
     byArtist.set(artistKey, artistCount + 1)
     result.suggestions.push({ title, artist, ...(isLanguage(languageHint) && { languageHint }) })

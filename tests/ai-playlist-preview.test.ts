@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { AI_PLAYLIST_CONSENT } from '../shared/types/ai-playlist.ts'
 import { generateSuggestions, previewKey } from '../server/music-curator/preview.ts'
 import { parseSuggestionRequest, parseSuggestions } from '../server/music-curator/suggest.ts'
+import { hasSuggestionProof, suggestionProof } from '../server/music-curator/suggestion-proof.ts'
 
 const key = 'fixture'
 const config = { aiPlaylistPreview: 'enabled', aiPlaylistPreviewUserIds: 'listener-a, listener-c', geminiApiKey: key }
@@ -122,4 +123,68 @@ test('ответы 429 и 503 и слишком большое тело не р�
   await assert.rejects(generateSuggestions(key, body, {
     ...deps, fetcher: async () => new Response('x'.repeat(129 * 1024)),
   }), { statusCode: 503 })
+})
+
+test('уточнение передаёт только предыдущие предложения Gemini, без отметок и подписей', async () => {
+  const listener = 'listener-a'
+  const song = { title: 'Старая песня', artist: 'Первый исполнитель', languageHint: 'en' } as const
+  const previous = [{ ...song, proof: suggestionProof(key, listener, song) }]
+  const verify = (item: typeof previous[number]) => hasSuggestionProof(key, listener, item)
+  for (const [kind, count, target] of [['darker', 20, undefined], ['add', 10, undefined], ['replace', 1, 0]] as const) {
+    const revision = { kind, previous, ...(target !== undefined && { target }) }
+    const actual = await generateSuggestions(key, { ...body, revision }, {
+      ...deps,
+      verify: item => hasSuggestionProof(key, listener, item),
+      fetcher: async (_url, init) => {
+        const wire = JSON.parse(String(init?.body))
+        const input = JSON.parse(wire.contents[0].parts[0].text)
+        assert.deepEqual(input.revision, { kind, previous: [song], ...(target !== undefined && { target }) })
+        assert.equal(input.count, count)
+        assert.equal(wire.generationConfig.responseJsonSchema.properties.suggestions.maxItems, count)
+        if (kind === 'replace') return response(JSON.stringify(result))
+        return response(JSON.stringify({ ...result, suggestions: [song, ...result.suggestions] }))
+      },
+    })
+    assert.deepEqual(actual, result)
+  }
+  assert.equal(verify(previous[0]!), true)
+  assert.equal(hasSuggestionProof(key, 'listener-b', previous[0]!), false)
+  for (const revision of [
+    { kind: 'add', previous: [{ ...previous[0], title: 'Трек из поиска' }] },
+    { kind: 'add', previous: [{ ...previous[0], spotifyId: 'fixture' }] },
+    { kind: 'add', previous: [{ ...previous[0], review: 'verified' }] },
+    { kind: 'add', previous: Array.from({ length: 51 }, () => previous[0]) },
+    { kind: 'add', previous: [previous[0], previous[0]] },
+    { kind: 'replace', previous, target: 1 },
+  ]) {
+    await assert.rejects(generateSuggestions(key, { ...body, revision }, {
+      ...deps,
+      verify: item => hasSuggestionProof(key, listener, item),
+      reserve: async () => assert.fail('Запись квоты'),
+    }), { statusCode: 400 })
+  }
+})
+
+test('добор до 50 ограничивает схему оставшимися местами; полный список не расходует квоту', async () => {
+  const previous = Array.from({ length: 49 }, (_, index) => {
+    const song = { artist: 'Исполнитель', title: `Песня ${index}` }
+    return { ...song, proof: suggestionProof(key, 'listener-a', song) }
+  })
+  const verify = (item: typeof previous[number]) => hasSuggestionProof(key, 'listener-a', item)
+  await generateSuggestions(key, { ...body, revision: { kind: 'add', previous } }, {
+    ...deps,
+    verify,
+    fetcher: async (_url, init) => {
+      const wire = JSON.parse(String(init?.body))
+      assert.equal(wire.generationConfig.responseJsonSchema.properties.suggestions.maxItems, 1)
+      return response(JSON.stringify(result))
+    },
+  })
+  const extra = { artist: 'Исполнитель', title: 'Последняя песня' }
+  previous.push({ ...extra, proof: suggestionProof(key, 'listener-a', extra) })
+  await assert.rejects(generateSuggestions(key, { ...body, revision: { kind: 'add', previous } }, {
+    ...deps,
+    verify,
+    reserve: async () => assert.fail('Запись квоты'),
+  }), { statusCode: 400 })
 })
