@@ -41,7 +41,7 @@ test('ключ требует явный флаг и непустое серве
   assert.equal(previewKey({ ...config, geminiApiKey: ' ' }), undefined)
 })
 
-test('GET и POST проверяют сессию и аккаунт, квоты разделены по ID', async (t) => {
+test('GET и POST проверяют доступ, личная квота действует для обычных аккаунтов, общая — для всех', async (t) => {
   const pg = new PGlite()
   t.after(() => pg.close())
   await pg.exec(`
@@ -49,7 +49,7 @@ test('GET и POST проверяют сессию и аккаунт, квоты 
     create table ai_playlist_quotas (scope text primary key, window_start bigint not null, attempts integer not null);
   `)
   const db = drizzle(pg, { schema })
-  const listeners = ['listener-a', 'listener-b', 'listener-c', 'listener-d', 'listener-e', 'listener-f']
+  const listeners = ['listener-a', 'listener-b']
   const now = 1_800_000_000_000
   await pg.query('insert into users (id, name, role, created_at) values ($1, $2, $3, $4)', ['owner', 'Владелец', 'owner', now])
   for (const id of listeners) {
@@ -109,13 +109,13 @@ test('GET и POST проверяют сессию и аккаунт, квоты 
   for (const id of ['owner', listeners[0]!]) {
     assert.deepEqual(await (await send('GET', id)).json(), { available: true })
     assert.equal((await send('POST', id, { ...body, consent: undefined })).status, 400)
-    for (let attempt = 0; attempt < 3; attempt++) assert.equal((await send('POST', id)).status, 200)
-    assert.equal((await send('POST', id)).status, 429)
   }
-  for (let attempt = 0; attempt < 14; attempt++) {
-    assert.equal((await send('POST', listeners[1 + Math.floor(attempt / 3)]!)).status, 200)
-  }
-  assert.equal((await send('POST', listeners[5]!)).status, 429)
+  for (let attempt = 0; attempt < 3; attempt++) assert.equal((await send('POST', listeners[0]!)).status, 200)
+  assert.equal((await send('POST', listeners[0]!)).status, 429)
+
+  for (let attempt = 0; attempt < 17; attempt++) assert.equal((await send('POST', 'owner')).status, 200)
+  assert.equal((await send('POST', 'owner')).status, 429)
+  assert.equal((await send('POST', listeners[1]!)).status, 429)
   assert.equal(gemini.mock.callCount(), 20)
 })
 

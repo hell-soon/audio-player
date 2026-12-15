@@ -19,14 +19,18 @@ export async function reserveAiPlaylistAttempt(userId: string) {
   if ((process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME) && !(config.db.url || process.env.DATABASE_URL)) {
     throw new Error('В serverless-окружении для общей квоты нужен PostgreSQL')
   }
+  const user = await useDb().query.users.findFirst({ where: eq(schema.users.id, userId), columns: { role: true } })
+  if (!user) throw new Error('Аккаунт для резервирования квоты не найден')
+
   const now = Date.now()
   const hour = 3_600_000
   const day = hour * 24
 
-  // База атомарно увеличивает каждый счётчик. Если общей квоты уже нет, попытка
-  // пользователя остаётся учтённой. При ошибке любой записи запрос к Gemini не уйдёт.
-  return await incrementQuota(`user:${userId}`, Math.floor(now / hour) * hour, 3)
-    && await incrementQuota('global', Math.floor(now / day) * day, 20)
+  // Если общая квота исчерпана, записанная личная попытка остаётся учтённой.
+  if (user.role !== 'owner' && !await incrementQuota(`user:${userId}`, Math.floor(now / hour) * hour, 3)) {
+    return false
+  }
+  return incrementQuota('global', Math.floor(now / day) * day, 20)
 }
 
 async function incrementQuota(scope: string, start: number, limit: number) {
