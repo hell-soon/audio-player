@@ -196,15 +196,36 @@ test('ложные ID и другие лишние поля, неизвестн�
   }
 })
 
-test('ответы 429 и 503 и слишком большое тело не раскрывают данные поставщика', async () => {
-  for (const status of [429, 503]) {
-    await assert.rejects(generateSuggestions(key, body, {
-      ...deps, fetcher: async () => new Response('текст поставщика', { status }),
-    }), (error: Error & { statusCode?: number }) => error.statusCode === status && !error.message.includes('поставщика'))
+test('пишет в лог только безопасные коды и метаданные сбоя', async (t) => {
+  const logger = t.mock.method(console, 'warn', () => {})
+  const confidential = 'данные поставщика'
+  const fail = async (overrides: Partial<Parameters<typeof generateSuggestions>[2]>, code: string,
+    upstreamStatus?: number, finishReason?: string, statusCode = 503) => {
+    await assert.rejects(generateSuggestions(key, body, { ...deps, ...overrides }),
+      (error: Error & { statusCode?: number }) => error.statusCode === statusCode && !error.message.includes(confidential))
+    assert.deepEqual(logger.mock.calls.at(-1)?.arguments, [
+      '[ai-playlist/suggestions]', { code, upstreamStatus, finishReason },
+    ])
   }
-  await assert.rejects(generateSuggestions(key, body, {
-    ...deps, fetcher: async () => new Response('x'.repeat(129 * 1024)),
-  }), { statusCode: 503 })
+  await fail({ instructions: async () => null }, 'AI_PLAYLIST_RULES_MISSING')
+  await fail({ instructions: async () => { throw new Error(confidential) } }, 'AI_PLAYLIST_RULES_READ')
+  await fail({ reserve: async () => { throw new Error(confidential) } }, 'AI_PLAYLIST_QUOTA_DB')
+  for (const status of [400, 403, 429, 503]) {
+    await fail({ fetcher: async () => new Response(confidential, { status }) },
+      `GEMINI_HTTP_${status}`, status, undefined, status === 429 ? 429 : 503)
+  }
+  await fail({ fetcher: async () => { throw new Error(confidential) } }, 'GEMINI_NETWORK')
+  await fail({ fetcher: async () => new Response(confidential) }, 'GEMINI_RESPONSE_JSON', 200)
+  await fail({ fetcher: async () => Response.json({ candidates: confidential }) }, 'GEMINI_RESPONSE_SCHEMA', 200)
+  await fail({ fetcher: async () => new Response('x'.repeat(129 * 1024)) }, 'GEMINI_RESPONSE_TOO_LARGE', 200)
+  await fail({ fetcher: async () => response(' ') }, 'GEMINI_EMPTY', 200, 'STOP')
+  await fail({ fetcher: async () => response(confidential) }, 'GEMINI_RESULT_JSON', 200, 'STOP')
+  await fail({ fetcher: async () => response(JSON.stringify({ title: confidential })) }, 'GEMINI_INVALID_RESULT', 200, 'STOP')
+  for (const reason of ['MAX_TOKENS', confidential]) {
+    await fail({ fetcher: async () => Response.json({ candidates: [{ finishReason: reason }] }) },
+      'GEMINI_FINISH', 200, reason === 'MAX_TOKENS' ? reason : undefined)
+  }
+  assert.equal(logger.mock.callCount(), 16)
 })
 
 test('уточнение передаёт только предыдущие предложения Gemini, без отметок и подписей', async () => {
