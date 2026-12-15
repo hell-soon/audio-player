@@ -1,4 +1,4 @@
-import { createGeminiModel, GeminiError } from './gemini-model.ts'
+import { createGeminiRequest, GeminiError } from './gemini-model.ts'
 import { parseSuggestionRequest, parseSuggestions, suggestionSchema } from './suggest.ts'
 import { AI_PLAYLIST_MAX, type AiPlaylistProposedSong } from '../../shared/types/ai-playlist.ts'
 import { aiPlaylistSongKey } from '../../shared/utils/ai-playlist-text.ts'
@@ -48,20 +48,59 @@ export async function generateSuggestions(key: string, body: unknown, dependenci
     ...(revision && { revision: { kind: revision.kind, previous, target: revision.target } }),
   }
 
+  let instructions: string | null
   try {
-    const instructions = await dependencies.instructions()
-    if (!instructions?.trim()) throw new PreviewError(503, serviceUnavailable)
-    if (!await dependencies.reserve()) throw new PreviewError(429, 'Лимит генерации исчерпан. Попробуйте позже.')
+    instructions = await dependencies.instructions()
+  }
+  catch {
+    throw previewFailure('AI_PLAYLIST_RULES_READ')
+  }
+  if (typeof instructions !== 'string' || !instructions.trim()) throw previewFailure('AI_PLAYLIST_RULES_MISSING')
 
-    const model = createGeminiModel(key, dependencies.fetcher, 15_000, {
-      schema: suggestionSchema(count),
-      maxOutputTokens: 4096,
-    })
-    return parseSuggestions(await model({ instructions, input: JSON.stringify(input) }), input, new Set(previous.map(aiPlaylistSongKey)))
+  let reserved: boolean
+  try {
+    reserved = await dependencies.reserve()
+  }
+  catch {
+    throw previewFailure('AI_PLAYLIST_QUOTA_DB')
+  }
+  if (!reserved) throw new PreviewError(429, 'Лимит генерации исчерпан. Попробуйте позже.')
+
+  const result = await requestSuggestions(key, instructions, dependencies.fetcher, input)
+  try {
+    return parseSuggestions(result.text, input, new Set(previous.map(aiPlaylistSongKey)))
   }
   catch (error) {
-    if (error instanceof PreviewError) throw error
-    if (error instanceof GeminiError && error.status === 429) throw new PreviewError(429, error.message)
-    throw new PreviewError(503, serviceUnavailable)
+    throw previewFailure(error instanceof SyntaxError ? 'GEMINI_RESULT_JSON' : 'GEMINI_INVALID_RESULT', result)
   }
+}
+
+async function requestSuggestions(key: string, instructions: string, fetcher: typeof fetch | undefined, input: { count: number }) {
+  try {
+    const request = createGeminiRequest(key, fetcher, 15_000, {
+      schema: suggestionSchema(input.count),
+      maxOutputTokens: 4096,
+    })
+    return await request({ instructions, input: JSON.stringify(input) })
+  }
+  catch (error) {
+    if (error instanceof GeminiError) {
+      throw previewFailure(error.code, error, error.status, error.status === 429 ? error.message : serviceUnavailable)
+    }
+    throw previewFailure('GEMINI_REQUEST')
+  }
+}
+
+function previewFailure(
+  code: string,
+  diagnostics?: Pick<GeminiError, 'upstreamStatus' | 'finishReason'>,
+  status: 429 | 503 = 503,
+  message = serviceUnavailable,
+) {
+  console.warn('[ai-playlist/suggestions]', {
+    code,
+    upstreamStatus: diagnostics?.upstreamStatus,
+    finishReason: diagnostics?.finishReason,
+  })
+  return new PreviewError(status, message)
 }
