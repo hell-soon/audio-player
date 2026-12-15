@@ -93,7 +93,7 @@ async function requestSuggestions(key: string, instructions: string, fetcher: ty
 
 function previewFailure(
   code: string,
-  diagnostics?: Pick<GeminiError, 'upstreamStatus' | 'finishReason'>,
+  diagnostics?: Pick<GeminiError, 'upstreamStatus' | 'finishReason' | 'badRequest'>,
   status: 429 | 503 = 503,
   message = serviceUnavailable,
 ) {
@@ -101,6 +101,10 @@ function previewFailure(
     code,
     upstreamStatus: diagnostics?.upstreamStatus,
     finishReason: diagnostics?.finishReason,
+    ...(diagnostics?.badRequest && {
+      googleStatus: diagnostics.badRequest.googleStatus,
+      badRequestReason: diagnostics.badRequest.reason,
+    }),
   })
   return new PreviewError(status, message)
 }

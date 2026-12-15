@@ -210,7 +210,7 @@ test('пишет в лог только безопасные коды и мет�
   await fail({ instructions: async () => null }, 'AI_PLAYLIST_RULES_MISSING')
   await fail({ instructions: async () => { throw new Error(confidential) } }, 'AI_PLAYLIST_RULES_READ')
   await fail({ reserve: async () => { throw new Error(confidential) } }, 'AI_PLAYLIST_QUOTA_DB')
-  for (const status of [400, 403, 429, 503]) {
+  for (const status of [403, 429, 503]) {
     await fail({ fetcher: async () => new Response(confidential, { status }) },
       `GEMINI_HTTP_${status}`, status, undefined, status === 429 ? 429 : 503)
   }
@@ -225,7 +225,62 @@ test('пишет в лог только безопасные коды и мет�
     await fail({ fetcher: async () => Response.json({ candidates: [{ finishReason: reason }] }) },
       'GEMINI_FINISH', 200, reason === 'MAX_TOKENS' ? reason : undefined)
   }
-  assert.equal(logger.mock.callCount(), 16)
+  assert.equal(logger.mock.callCount(), 15)
+})
+
+test('Gemini 400 пишет только разрешённые поля, даже если ответ содержит секрет и запрос', async (t) => {
+  const logger = t.mock.method(console, 'warn', () => {})
+  const secret = 'fixture-secret'
+  const sensitive = [secret, body.prompt].join(' ')
+  const status = 'INVALID_ARGUMENT'
+  const fixtures = [
+    {
+      error: { status, message: sensitive, details: [{
+        '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+        reason: 'API_KEY_INVALID',
+        metadata: { key: secret, prompt: body.prompt },
+      }] },
+      googleStatus: status,
+      badRequestReason: 'invalid_key',
+    },
+    {
+      error: { status: 'FAILED_PRECONDITION', message: 'User location is not supported. ' + sensitive },
+      googleStatus: 'FAILED_PRECONDITION',
+      badRequestReason: 'region_or_billing',
+    },
+    {
+      error: { status, message: 'Invalid JSON payload. ' + sensitive, details: [{
+        '@type': 'type.googleapis.com/google.rpc.BadRequest',
+        fieldViolations: [{ field: 'generation_config.thinking_config', description: sensitive }],
+      }] },
+      googleStatus: status,
+      badRequestReason: 'thinking_config',
+    },
+    {
+      error: { status, message: 'Invalid JSON payload. ' + sensitive },
+      googleStatus: status,
+      badRequestReason: 'invalid_argument_or_schema',
+    },
+    {
+      error: { status: sensitive, message: sensitive },
+      googleStatus: undefined,
+      badRequestReason: 'other',
+    },
+    {
+      error: { status, message: 'API key not valid. ' + sensitive.repeat(1024) },
+      googleStatus: undefined,
+      badRequestReason: 'other',
+    },
+  ]
+
+  for (const { error, googleStatus, badRequestReason } of fixtures) {
+    const fetcher = async () => Response.json({ error }, { status: 400 })
+    await assert.rejects(generateSuggestions(secret, body, { ...deps, fetcher }), { statusCode: 503 })
+    assert.deepEqual(logger.mock.calls.at(-1)?.arguments, ['[ai-playlist/suggestions]', {
+      code: 'GEMINI_HTTP_400', upstreamStatus: 400, finishReason: undefined, googleStatus, badRequestReason,
+    }])
+  }
+  assert.equal(logger.mock.callCount(), fixtures.length)
 })
 
 test('уточнение передаёт только предыдущие предложения Gemini, без отметок и подписей', async () => {
