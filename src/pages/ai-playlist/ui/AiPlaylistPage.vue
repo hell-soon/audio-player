@@ -1,113 +1,140 @@
 <script setup lang="ts">
-import { CarFront, ChevronDown, Headphones, Layers, ListMusic, Play, Repeat2, Shuffle, Sparkles, X } from 'lucide-vue-next'
-import { refreshPlaylists } from '@/entities/library'
-import { usePlayer } from '@/entities/player'
-import { formatDuration, formatTotalDuration, plural } from '@/shared/lib'
-import { UiButton, UiCover, UiIconButton, UiSkeleton, UiTextarea } from '@/shared/ui'
-import type { Adjustment, DraftRequest, DraftRevision, DraftState } from '../model/draft'
+import { CarFront, ChevronDown, Copy, Headphones, Layers, ListMusic, Shuffle, Sparkles, X } from 'lucide-vue-next'
+import { AI_PLAYLIST_CONSENT, AI_PLAYLIST_LANGUAGES, AI_PLAYLIST_TEXT_LIMIT } from '#shared/types/ai-playlist'
+import type { AiPlaylistRequest, AiPlaylistSuggestion, AiPlaylistSuggestions } from '#shared/types/ai-playlist'
+import { UiButton, UiIconButton, UiInput, UiSkeleton, UiTextarea } from '@/shared/ui'
+import { aiPlaylistTastesKey, emptyAiPlaylistTastes, readAiPlaylistTastes } from '../model/tastes'
 
-const UNAVAILABLE = 'Подбор ИИ пока не подключён'
+const endpoint = '/api/ai-playlist/suggestions'
+const unavailable = 'Подбор ИИ доступен участникам закрытого превью.'
 const ideas = [
   { icon: Headphones, label: 'Ночь в стиле артиста', prompt: 'Музыка для ночной прогулки в стиле ' },
   { icon: CarFront, label: 'Для долгой поездки', prompt: 'Музыка для долгой поездки: плавное начало и больше ритма к середине' },
   { icon: Sparkles, label: 'В любимом жанре', prompt: 'Хочу открыть новые треки в жанре ' },
   { icon: Shuffle, label: 'Удиви меня', prompt: 'Удиви меня: собери плейлист с неожиданными сочетаниями жанров' },
 ]
-const adjustments: { id: Adjustment, label: string }[] = [
-  { id: 'darker', label: 'Сделать мрачнее' },
-  { id: 'electronic', label: 'Больше электроники' },
-  { id: 'less-familiar', label: 'Меньше знакомых' },
-  { id: 'more-tracks', label: '+10 треков' },
-]
 
-const request = reactive<DraftRequest>({ prompt: '', count: 30, familiarity: 'new' })
-const state = shallowRef<DraftState>({ status: 'empty' })
-const revision = shallowRef<DraftRevision>()
-const saving = ref(false)
-const saveError = ref('')
-const savedId = ref('')
-const player = usePlayer()
+type PreviewState =
+  | { status: 'empty' | 'loading' }
+  | { status: 'error', message: string }
+  | { status: 'ready', result: AiPlaylistSuggestions }
+
+const { user } = useUserSession()
 const form = ref<HTMLFormElement>()
-let unfinishedId: string | undefined
+const previewHeading = ref<HTMLHeadingElement>()
+const request = reactive<Omit<AiPlaylistRequest, 'tastes'>>({ prompt: '', count: 30, familiarity: 'new', onlyArtist: '' })
+const tastes = ref(emptyAiPlaylistTastes())
+const consent = ref(false)
+const access = ref<'checking' | 'available' | 'closed' | 'error'>('checking')
+const state = shallowRef<PreviewState>({ status: 'empty' })
+const copyStatus = ref('')
+let storageKey: string | undefined
+let generation: AbortController | undefined
 
-const draft = computed(() => 'draft' in state.value ? state.value.draft : undefined)
-const tracks = computed(() => draft.value?.tracks ?? [])
-const duration = computed(() => tracks.value.reduce((sum, track) => sum + track.durationMs, 0))
-const cover = computed(() => draft.value?.coverUrl ?? tracks.value.find(track => track.coverUrl)?.coverUrl)
 const busy = computed(() => state.value.status === 'loading')
-const canSave = computed(() => tracks.value.length > 0 && !saving.value && !savedId.value)
+const result = computed(() => state.value.status === 'ready' ? state.value.result : undefined)
+const canGenerate = computed(() => access.value === 'available' && consent.value && Boolean(request.prompt.trim()) && !busy.value)
+
+watch([request, tastes], () => { consent.value = false }, { deep: true, flush: 'sync' })
+watch(tastes, (value) => {
+  if (!storageKey) return
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(value))
+  }
+  catch {
+    // Поля остаются доступны на странице, даже если браузер запретил хранилище.
+  }
+}, { deep: true, flush: 'sync' })
+
+onMounted(() => {
+  watch(() => user.value?.id, async (id, _previous, onCleanup) => {
+    generation?.abort()
+    generation = undefined
+    consent.value = false
+    state.value = { status: 'empty' }
+    copyStatus.value = ''
+    Object.assign(request, { prompt: '', count: 30, familiarity: 'new', onlyArtist: '' })
+
+    storageKey = undefined
+    const key = id ? aiPlaylistTastesKey(id) : undefined
+    try {
+      tastes.value = readAiPlaylistTastes(key ? localStorage.getItem(key) : null)
+      storageKey = key
+    }
+    catch {
+      tastes.value = emptyAiPlaylistTastes()
+    }
+
+    access.value = id ? 'checking' : 'closed'
+    if (!id) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const { available } = await $fetch<{ available: boolean }>(endpoint, { signal: controller.signal })
+      if (!controller.signal.aborted) access.value = available ? 'available' : 'closed'
+    }
+    catch {
+      if (!controller.signal.aborted) access.value = 'error'
+    }
+  }, { immediate: true, flush: 'sync' })
+})
+
+onBeforeUnmount(() => generation?.abort())
 
 function fillPrompt(prompt: string) {
   request.prompt = prompt
   form.value?.querySelector('textarea')?.focus()
 }
 
-function assemble() {
-  if (!request.prompt.trim() || busy.value) return
-  state.value = { status: 'error', message: UNAVAILABLE, draft: draft.value }
-}
-
-function adjust(id: Adjustment) {
-  if (!draft.value || busy.value) return
-  const pending = revision.value
-  revision.value = {
-    draft: draft.value,
-    adjustments: id === 'more-tracks'
-      ? pending?.adjustments ?? []
-      : [...new Set([...(pending?.adjustments ?? []), id])],
-    extraTracks: (pending?.extraTracks ?? 0) + (id === 'more-tracks' ? 10 : 0),
-  }
-}
-
-function removeTrack(uid: string) {
-  const current = state.value
-  if (current.status === 'empty' || !current.draft || saving.value) return
-  const edited = { ...current.draft, tracks: current.draft.tracks.filter(track => track.uid !== uid) }
-  state.value = { ...current, draft: edited }
-  if (revision.value) revision.value = { ...revision.value, draft: edited }
-  savedId.value = ''
-  saveError.value = ''
-}
-
-function listen() {
-  if (tracks.value.length) player.playQueue(tracks.value, 0, { shuffle: false })
-}
-
-async function clearUnfinishedPlaylist() {
-  if (!unfinishedId) return
-  await $fetch(`/api/playlists/${unfinishedId}`, { method: 'DELETE' }).catch((error: { statusCode?: number }) => {
-    if (error.statusCode !== 404) throw error
-  })
-  unfinishedId = undefined
-  refreshPlaylists()
-}
-
-async function save() {
-  if (!draft.value || !canSave.value) return
-  const { title, tracks: list } = draft.value
-  saving.value = true
-  saveError.value = ''
+async function assemble() {
+  if (!canGenerate.value) return
+  const body = { ...request, tastes: { ...tastes.value, languages: [...tastes.value.languages] }, consent: AI_PLAYLIST_CONSENT }
+  const controller = new AbortController()
+  generation = controller
+  consent.value = false
+  copyStatus.value = ''
+  state.value = { status: 'loading' }
   try {
-    await clearUnfinishedPlaylist()
-    const { id } = await $fetch<{ id: string }>('/api/playlists', { method: 'POST', body: { name: title } })
-    unfinishedId = id
-    const { added } = await $fetch<{ added: number }>(`/api/playlists/${id}/tracks/batch`, { method: 'POST', body: { tracks: list } })
-    if (added !== list.length) throw new Error('В плейлист добавлены не все треки')
-    unfinishedId = undefined
-    savedId.value = id
-    refreshPlaylists()
+    const response = await $fetch<AiPlaylistSuggestions>(endpoint, { method: 'POST', body, signal: controller.signal, retry: 0 })
+    if (controller.signal.aborted) return
+    state.value = { status: 'ready', result: response }
+    await nextTick()
+    const heading = previewHeading.value
+    if (!controller.signal.aborted && heading && heading.getBoundingClientRect().top >= window.innerHeight) {
+      heading.scrollIntoView({ block: 'center' })
+    }
   }
-  catch {
-    saveError.value = 'Не удалось сохранить плейлист. Попробуйте ещё раз.'
-    try {
-      await clearUnfinishedPlaylist()
-    }
-    catch {
-      saveError.value = 'Не удалось завершить сохранение. Повторите попытку, чтобы обновить библиотеку.'
-    }
+  catch (error) {
+    if (controller.signal.aborted) return
+    const status = (error as { statusCode?: number }).statusCode
+    const message = status === 429
+      ? 'Лимит генерации исчерпан. Попробуйте позже.'
+      : status === 400
+        ? 'Проверьте музыкальные пожелания. Уберите ссылки, контакты и личные данные.'
+        : 'Не удалось получить предложения. Попробуйте позже.'
+    if (status === 403 || status === 401) access.value = 'closed'
+    state.value = { status: 'error', message }
   }
   finally {
-    saving.value = false
+    if (generation === controller) generation = undefined
+  }
+}
+
+function removeSuggestion(suggestion: AiPlaylistSuggestion) {
+  if (!result.value) return
+  state.value = { status: 'ready', result: { ...result.value, suggestions: result.value.suggestions.filter(item => item !== suggestion) } }
+  copyStatus.value = ''
+}
+
+async function copySuggestions(items: AiPlaylistSuggestion[]) {
+  const id = user.value?.id
+  const current = result.value
+  try {
+    await navigator.clipboard.writeText(items.map(item => `${item.artist} — ${item.title}`).join('\n'))
+    if (id === user.value?.id && result.value === current) copyStatus.value = items.length === 1 ? 'Поисковый запрос скопирован' : 'Список скопирован'
+  }
+  catch {
+    if (id === user.value?.id && result.value === current) copyStatus.value = 'Не удалось скопировать. Выделите название и исполнителя вручную.'
   }
 }
 </script>
@@ -129,6 +156,7 @@ async function save() {
             <UiTextarea
               v-model="request.prompt"
               aria-label="Какую музыку хочется?"
+              :maxlength="AI_PLAYLIST_TEXT_LIMIT.prompt"
               placeholder="Например, спокойная электроника для ночной прогулки"
               :rows="3"
             />
@@ -152,10 +180,50 @@ async function save() {
                 <ChevronDown aria-hidden="true" />
               </label>
             </div>
-            <UiButton class="ai-playlist__primary" variant="primary" size="lg" type="submit" :loading="busy" :disabled="!request.prompt.trim()" block>
+            <details class="ai-playlist__tastes">
+              <summary>Музыкальные предпочтения</summary>
+              <div class="ai-playlist__preferences">
+                <p class="ai-playlist__note">Введённые здесь вкусы сохраняются в этом браузере для вашего аккаунта.</p>
+                <UiInput v-model="tastes.genres" aria-label="Любимые жанры" placeholder="Любимые жанры" :maxlength="AI_PLAYLIST_TEXT_LIMIT.tastes" />
+                <UiInput v-model="tastes.references" aria-label="Любимые исполнители и референсы" placeholder="Исполнители и референсы" :maxlength="AI_PLAYLIST_TEXT_LIMIT.tastes" />
+                <fieldset class="ai-playlist__languages">
+                  <legend>Разрешённые языки вокала</legend>
+                  <p class="ai-playlist__note">Без отметок подойдут любые языки.</p>
+                  <div class="ai-playlist__language-options">
+                    <label v-for="(label, code) in AI_PLAYLIST_LANGUAGES" :key="code" class="ai-playlist__check">
+                      <input v-model="tastes.languages" type="checkbox" :value="code"> {{ label }}
+                    </label>
+                  </div>
+                </fieldset>
+                <label class="ai-playlist__select">
+                  <ListMusic aria-hidden="true" />
+                  <select v-model="tastes.instrumental" aria-label="Инструментальная музыка">
+                    <option value="allow">Инструментальная допустима</option>
+                    <option value="only">Только инструментальная</option>
+                    <option value="exclude">Только с вокалом</option>
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </label>
+                <UiInput v-model="request.onlyArtist" aria-label="Только этот исполнитель" placeholder="Только этот исполнитель (необязательно)" :maxlength="AI_PLAYLIST_TEXT_LIMIT.artist" />
+              </div>
+            </details>
+            <template v-if="access === 'available'">
+              <p id="ai-consent-details" class="ai-playlist__note">
+                Google Gemini получит запрос, размер списка, режим новизны и вкусы из этой формы.
+                На бесплатном тарифе Google может использовать запросы для улучшения продукта.
+                Вводите только музыкальные пожелания. Не добавляйте личные данные, секреты и данные из музыкальных сервисов.
+              </p>
+              <label class="ai-playlist__check">
+                <input v-model="consent" type="checkbox" aria-describedby="ai-consent-details" :disabled="busy">
+                Согласен отправить эти пожелания Google Gemini
+              </label>
+            </template>
+            <UiButton class="ai-playlist__primary" variant="primary" size="lg" type="submit" :loading="busy" :disabled="!canGenerate" block>
               Собрать плейлист
             </UiButton>
-            <p v-if="state.status === 'error'" class="ai-playlist__note" role="alert">{{ state.message }}</p>
+            <p v-if="access === 'closed'" class="ai-playlist__note">{{ unavailable }}</p>
+            <p v-if="access === 'error'" class="ai-playlist__note" role="alert">Не удалось проверить доступ к превью. Обновите страницу.</p>
+            <p v-if="state.status === 'error'" class="ai-playlist__note ai-playlist__error" role="alert">{{ state.message }}</p>
           </form>
 
           <div class="ai-playlist__ideas">
@@ -172,52 +240,26 @@ async function save() {
 
       <section class="ai-playlist__panel ai-playlist__preview" aria-labelledby="ai-preview-title" :aria-busy="busy">
         <header class="ai-playlist__preview-head">
-          <div class="ai-playlist__art" aria-hidden="true">
-            <UiCover v-if="cover" :src="cover" :size="280" style="width: 100%; height: 100%" />
-            <ListMusic v-else />
-          </div>
+          <div class="ai-playlist__art" aria-hidden="true"><ListMusic /></div>
           <div class="ai-playlist__summary">
-            <h2 id="ai-preview-title">{{ draft?.title ?? 'Черновик плейлиста' }}</h2>
-            <p v-if="draft">{{ tracks.length }} {{ plural(tracks.length, ['трек', 'трека', 'треков']) }} · {{ formatTotalDuration(duration) }}</p>
-            <p v-else-if="busy" role="status">Собираем плейлист…</p>
-            <p v-else-if="state.status !== 'error'">{{ UNAVAILABLE }}</p>
-
-            <div v-if="draft" class="ai-playlist__adjustments">
-              <p>Хочешь изменить подборку?</p>
-              <div class="ai-playlist__chips">
-                <UiButton
-                  v-for="option in adjustments"
-                  :key="option.id"
-                  size="sm"
-                  :disabled="busy || (option.id !== 'more-tracks' && revision?.adjustments.includes(option.id))"
-                  @click="adjust(option.id)"
-                >
-                  {{ option.label }}
-                </UiButton>
-              </div>
-              <p v-if="revision" class="ai-playlist__note" role="status">
-                Уточнения добавлены{{ revision.extraTracks ? ` · +${revision.extraTracks} треков` : '' }}. {{ UNAVAILABLE }}.
-              </p>
-            </div>
+            <h2 id="ai-preview-title" ref="previewHeading">{{ result?.title ?? 'Черновик плейлиста' }}</h2>
+            <p>Предложения ИИ · требуют проверки</p>
+            <p v-if="result">{{ result.description }}</p>
+            <p v-if="busy" role="status">Собираем предложения…</p>
           </div>
         </header>
 
-        <ul v-if="tracks.length" class="ai-playlist__tracks" aria-label="Треки черновика">
-          <li v-for="track in tracks" :key="track.uid" class="ai-playlist__track">
-            <UiCover :src="track.coverUrl" :size="48" />
-            <span class="ai-playlist__track-text">
-              <strong>{{ track.title }}</strong>
-              <span>{{ track.artists.join(', ') }}</span>
+        <ul v-if="result?.suggestions.length" class="ai-playlist__tracks" aria-label="Предложения ИИ">
+          <li v-for="item in result.suggestions" :key="JSON.stringify([item.artist, item.title])" class="ai-playlist__track">
+            <span class="ai-playlist__track-text selectable">
+              <strong>{{ item.title }}</strong>
+              <span>{{ item.artist }}</span>
+              <small>Язык не подтверждён</small>
             </span>
-            <span class="ai-playlist__time">{{ formatDuration(track.durationMs) }}</span>
-            <UiIconButton
-              size="sm"
-              :label="`Заменить «${track.title}» — замена пока недоступна`"
-              disabled
-            >
-              <Repeat2 aria-hidden="true" />
+            <UiIconButton size="sm" :label="`Скопировать запрос «${item.title}»`" @click="copySuggestions([item])">
+              <Copy aria-hidden="true" />
             </UiIconButton>
-            <UiIconButton size="sm" :label="`Удалить «${track.title}»`" :disabled="saving" @click="removeTrack(track.uid)">
+            <UiIconButton size="sm" :label="`Убрать «${item.title}»`" @click="removeSuggestion(item)">
               <X aria-hidden="true" />
             </UiIconButton>
           </li>
@@ -225,21 +267,18 @@ async function save() {
         <div v-else-if="busy" class="ai-playlist__loading" aria-hidden="true">
           <UiSkeleton v-for="row in 6" :key="row" height="48px" />
         </div>
-        <p v-else class="ai-playlist__empty">Здесь появятся треки. Их можно будет убрать, прослушать или сохранить в библиотеку.</p>
+        <p v-else class="ai-playlist__empty">
+          {{ result ? 'В списке нет предложений. Можно уточнить пожелания и попробовать ещё раз.' : 'Здесь появятся названия песен и исполнители для ручной проверки.' }}
+        </p>
 
-        <p v-if="saveError" class="ai-playlist__note ai-playlist__save-error" role="alert">{{ saveError }}</p>
-        <footer class="ai-playlist__actions">
-          <UiButton class="ai-playlist__action" :disabled="!tracks.length" @click="listen">
-            <template #icon><Play aria-hidden="true" /></template>
-            Послушать
-          </UiButton>
-          <UiButton v-if="savedId" class="ai-playlist__action" variant="primary" :to="`/playlist/${savedId}`">
-            Открыть плейлист
-          </UiButton>
-          <UiButton v-else class="ai-playlist__action" variant="primary" :disabled="!canSave" :loading="saving" @click="save">
-            Сохранить плейлист
-          </UiButton>
-        </footer>
+        <template v-if="result?.suggestions.length">
+          <p class="ai-playlist__note">Скопируйте запрос и вручную найдите запись в обычном поиске. Проверьте язык и наличие вокала.</p>
+          <p v-if="copyStatus" class="ai-playlist__note" role="status">{{ copyStatus }}</p>
+          <footer class="ai-playlist__actions">
+            <UiButton class="ai-playlist__action" @click="copySuggestions(result.suggestions)">Скопировать список</UiButton>
+            <UiButton class="ai-playlist__action" variant="primary" to="/search">Открыть поиск</UiButton>
+          </footer>
+        </template>
       </section>
     </div>
   </div>
@@ -472,23 +511,49 @@ async function save() {
     }
   }
 
-  &__adjustments {
-    margin-top: var(--space-4);
+  &__tastes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
 
-    > p:first-child {
-      color: var(--c-text);
+    summary {
+      @include focus-ring;
+      cursor: pointer;
     }
   }
 
-  &__chips {
-    display: flex;
-    flex-wrap: wrap;
+  &__preferences {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     margin-top: var(--space-2);
+  }
 
-    .ui-button {
-      min-height: 36px;
-      border: 1px solid var(--c-glass-border);
+  &__languages {
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--c-glass-border);
+    border-radius: var(--radius-md);
+  }
+
+  &__language-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+  }
+
+  &__check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 32px;
+    cursor: pointer;
+
+    input {
+      @include focus-ring;
+      margin: 0;
+      accent-color: var(--c-accent);
     }
   }
 
@@ -503,11 +568,11 @@ async function save() {
 
   &__track {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: var(--space-3);
     min-height: 56px;
-    padding-inline: var(--space-2);
+    padding: var(--space-2);
     border-bottom: 1px solid var(--c-glass-border);
 
     @include hover {
@@ -521,19 +586,13 @@ async function save() {
     line-height: 1.3;
 
     > * {
-      @include truncate;
+      overflow-wrap: anywhere;
     }
 
-    span {
+    span, small {
       color: var(--c-text-muted);
       font-size: var(--fs-sm);
     }
-  }
-
-  &__time {
-    color: var(--c-text-muted);
-    font-size: var(--fs-sm);
-    font-variant-numeric: tabular-nums;
   }
 
   &__loading {
@@ -562,7 +621,7 @@ async function save() {
     font-size: var(--fs-sm);
   }
 
-  &__save-error {
+  &__error {
     color: var(--c-danger);
   }
 
@@ -571,7 +630,6 @@ async function save() {
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
-    margin-top: auto;
     padding-top: var(--space-3);
   }
 

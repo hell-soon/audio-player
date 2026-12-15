@@ -39,6 +39,13 @@ export const users = pgTable('users', {
   createdAt: ms('created_at').notNull(),
 })
 
+/** Счётчики попыток генерации в текущем окне. Тексты запросов здесь не хранятся. */
+export const aiPlaylistQuotas = pgTable('ai_playlist_quotas', {
+  scope: text().primaryKey(),
+  windowStart: ms('window_start').notNull(),
+  attempts: integer().notNull(),
+})
+
 /** Подключённые сервисы. Токены хранятся зашифрованными (AES-GCM, ключ из NUXT_SESSION_PASSWORD). */
 export const accounts = pgTable('accounts', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
