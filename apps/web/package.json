@@ -10,5 +10,6 @@
     "vue": "^3.5.45",
     "vue-router": "^5.4.0",
     "@audio/contracts": "*"
-  }
+  },
+  "license": "MIT"
 }

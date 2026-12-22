@@ -56,5 +56,6 @@
     "apps/web",
     "apps/server",
     "packages/contracts"
-  ]
+  ],
+  "license": "MIT"
 }

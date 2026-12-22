@@ -5,6 +5,7 @@ mkdir -p .build dist
 out=dist/Audio.app
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp Resources/Info.plist "$out/Contents/Info.plist"
+cp ../../LICENSE "$out/Contents/Resources/LICENSE"
 cp Resources/MediaBridge.js "$out/Contents/Resources/MediaBridge.js"
 if [[ -n "${AUDIO_VERSION:-}" && -n "${AUDIO_BUILD:-}" ]]; then
   [[ "$AUDIO_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$AUDIO_BUILD" =~ ^[1-9][0-9]*$ ]]
