@@ -1,0 +1,6 @@
+{
+  "name": "@audio/contracts",
+  "private": true,
+  "type": "module",
+  "dependencies": {}
+}

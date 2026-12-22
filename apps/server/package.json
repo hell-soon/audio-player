@@ -1,0 +1,13 @@
+{
+  "name": "@audio/server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.5.16",
+    "@neondatabase/serverless": "^1.2.0",
+    "@simplewebauthn/server": "^13.3.3",
+    "drizzle-orm": "^0.45.4",
+    "web-push": "^3.6.7",
+    "@audio/contracts": "*"
+  }
+}

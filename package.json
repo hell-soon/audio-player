@@ -11,7 +11,22 @@
     "postinstall": "nuxt prepare",
     "db:push": "node scripts/db-push.mjs",
     "db:studio": "drizzle-kit studio",
-    "check:autoimport": "node scripts/check-autoimport.mjs"
+    "check:autoimport": "node scripts/check-autoimport.mjs",
+    "test": "node --test apps/server/tests/*.test.ts",
+    "typecheck": "nuxt typecheck",
+    "build:server": "AUDIO_API_ONLY=1 nuxt build",
+    "start:server": "node .output-api/server/index.mjs",
+    "test:macos": "cd apps/macos && node Tests/media-bridge.mjs && node Tests/release.mjs",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "prebuild": "npm run check:boundaries",
+    "prebuild:server": "npm run check:boundaries",
+    "dev:server": "node scripts/db-push.mjs --local-only && AUDIO_API_ONLY=1 nuxt dev --port 3001",
+    "dev:web": "AUDIO_WEB_ONLY=1 nuxt dev --port 3000",
+    "build:web": "AUDIO_WEB_ONLY=1 nuxt build",
+    "prebuild:web": "npm run check:boundaries",
+    "start:web": "node .output-web/server/index.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "postbuild:web": "node scripts/check-web-build.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
@@ -36,5 +51,10 @@
     "golar": "^0.1.11",
     "sass-embedded": "^1.108.2",
     "typescript": "^7.0.2"
-  }
+  },
+  "workspaces": [
+    "apps/web",
+    "apps/server",
+    "packages/contracts"
+  ]
 }
