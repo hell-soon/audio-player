@@ -10,6 +10,8 @@ final class AudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     private var retryButton: NSButton!
     private let smoke = CommandLine.arguments.contains("--smoke-test")
     private var smokeFinished = false
+    private var mini: MiniPlayer?
+    private var updates: AudioUpdates?
     private var mediaBridge: AudioMediaBridge?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -81,7 +83,15 @@ final class AudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             stack.topAnchor.constraint(equalTo: status.topAnchor, constant: 22),
             stack.bottomAnchor.constraint(equalTo: status.bottomAnchor, constant: -22)
         ])
-        if !smoke { mediaBridge = AudioMediaBridge(webView: webView) }
+        if !smoke {
+            let bridge = AudioMediaBridge(webView: webView)
+            mediaBridge = bridge
+            let player = MiniPlayer { [weak bridge] action in bridge?.perform(action) }
+            mini = player
+            bridge.onPresentation = { [weak player] in player?.render($0, artwork: $1) }
+            updates = AudioUpdates(window: window)
+            updates?.start()
+        }
         buildMenus()
 
         if !smoke {
@@ -116,6 +126,9 @@ final class AudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         menu("Audio", [
             item("Об Audio", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp),
             .separator(),
+            item("Мини-плеер", #selector(toggleMini), "m", target: self, modifiers: [.command, .shift]),
+            item("Проверить обновления…", #selector(checkUpdates), target: self),
+            .separator(),
             item("Скрыть Audio", #selector(NSApplication.hide(_:)), "h", target: NSApp),
             item("Выйти из Audio", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
         ])
@@ -147,6 +160,8 @@ final class AudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         showLoading()
         webView.load(URLRequest(url: AudioNavigation.home))
     }
+    @objc private func toggleMini() { mini?.toggle() }
+    @objc private func checkUpdates() { updates?.check(manual: true) }
     @objc private func previousTrack() { _ = mediaBridge?.perform("previoustrack") }
     @objc private func toggleTrack() { _ = mediaBridge?.perform("toggle") }
     @objc private func nextTrack() { _ = mediaBridge?.perform("nexttrack") }
@@ -265,7 +280,7 @@ final class AudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { window.makeKeyAndOrderFront(nil) }
+        if !window.isVisible { window.makeKeyAndOrderFront(nil) }
         return true
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {

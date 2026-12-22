@@ -21,6 +21,8 @@ private func eventCode(_ string: String) -> UInt32 {
 final class AudioMediaBridge: NSObject {
     private weak var webView: WKWebView?
     private var current: AudioTrackSnapshot?
+    var onPresentation: ((AudioTrackSnapshot?, NSImage?) -> Void)?
+    private var artworkImage: NSImage?
     private var refreshTimer: Timer?
     private var refreshing = false
     private var lastUpdate: Date = .distantPast
@@ -103,8 +105,13 @@ final class AudioMediaBridge: NSObject {
                   !track.title.isEmpty, track.duration.isFinite, track.position.isFinite,
                   track.duration >= 0, track.position >= 0 else { self.clear(); return }
             self.lastUpdate = Date()
+            let old = self.current
             self.current = track
             self.publish(track)
+            if old?.title != track.title || old?.artist != track.artist || old?.playing != track.playing ||
+                old?.actions != track.actions || old?.artwork != track.artwork {
+                self.onPresentation?(track, self.artworkImage)
+            }
         }
     }
 
@@ -120,9 +127,11 @@ final class AudioMediaBridge: NSObject {
         guard track.playing || changed else { return }
         if previousArtwork != track.artwork {
             previousArtwork = track.artwork
+            artworkImage = nil
             imageArtwork = nil
             if let encoded = track.artwork, encoded.utf8.count < 350_000,
                let bytes = Data(base64Encoded: encoded), let image = NSImage(data: bytes) {
+                artworkImage = image
                 imageArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             }
         }
@@ -146,6 +155,8 @@ final class AudioMediaBridge: NSObject {
     func clear() {
         guard current != nil || publishedTitle != nil else { return }
         current = nil
+        artworkImage = nil
+        onPresentation?(nil, nil)
         publishedTitle = nil
         publishedPlaying = nil
         previousArtwork = nil

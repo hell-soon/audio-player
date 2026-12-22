@@ -39,6 +39,7 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
       version: ${{ steps.plan.outputs.version }}
       notes: ${{ steps.plan.outputs.notes }}
+      signed: ${{ steps.bundle.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +52,11 @@ jobs:
         run: |
           node Tests/media-bridge.mjs
           node Tests/release.mjs
+          ./Tests/native.sh
+          if [[ ! -f Resources/Sparkle.pub && -n "$(git log -1 --format=%H -- Resources/Sparkle.pub)" ]]; then
+            echo "Missing previously pinned Sparkle public key"
+            exit 1
+          fi
       - name: Plan release
         id: plan
         env:
@@ -59,6 +65,7 @@ jobs:
           BUMP: ${{ inputs.bump }}
         run: node scripts/release.mjs
       - name: Build and verify ad-hoc signature
+        id: bundle
         env:
           AUDIO_VERSION: ${{ steps.plan.outputs.version }}
           AUDIO_BUILD: ${{ steps.plan.outputs.build }}
@@ -69,6 +76,10 @@ jobs:
           plist=dist/Audio.app/Contents/Info.plist
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$AUDIO_VERSION"
           test "$(plutil -extract CFBundleVersion raw "$plist")" = "$AUDIO_BUILD"
+          if [[ -f Resources/Sparkle.pub ]]; then
+            test "$(plutil -extract SUPublicEDKey raw "$plist")" = "$(cat Resources/Sparkle.pub)"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Create disk image
         run: |
           stage=$(mktemp -d "$RUNNER_TEMP/audio.XXXXXX")
@@ -76,10 +87,21 @@ jobs:
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname Audio -srcfolder "$stage" -format UDZO dist/Audio-arm64.dmg
           hdiutil verify dist/Audio-arm64.dmg
+      - name: Sign release DMG and versioned appcast
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) &&
+          steps.plan.outputs.publish == 'true' &&
+          steps.bundle.outputs.signed == 'true'
+        env:
+          AUDIO_SPARKLE_PRIVATE_KEY: ${{ secrets.AUDIO_SPARKLE_PRIVATE_KEY }}
+        run: ./scripts/sign-feed.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Audio-macOS-arm64
-          path: apps/macos/dist/Audio-arm64.dmg
+          path: |
+            apps/macos/dist/Audio-arm64.dmg
+            apps/macos/dist/appcast.xml
           if-no-files-found: error
           compression-level: 0
 
@@ -102,6 +124,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           NOTES: ${{ needs.build.outputs.notes }}
+          SIGNED: ${{ needs.build.outputs.signed }}
         shell: bash
         run: |
           set -euo pipefail
@@ -109,10 +132,15 @@ jobs:
           tag="macos-v$VERSION"
           printf '%s' "$NOTES" | base64 --decode > notes.md
           test -s Audio-arm64.dmg
+          assets=(Audio-arm64.dmg)
+          if [[ "$SIGNED" == true ]]; then
+            test -s appcast.xml
+            assets+=(appcast.xml)
+          fi
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
           if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
             echo "Tag already exists, refusing to overwrite $tag"
             exit 1
           fi
-          gh release create "$tag" Audio-arm64.dmg --repo "$GITHUB_REPOSITORY" \
+          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Audio macOS $VERSION" --notes-file notes.md --latest=false

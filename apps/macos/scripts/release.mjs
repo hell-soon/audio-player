@@ -26,6 +26,8 @@ function run() {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
   const env = process.env
   const initial = execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', 'Resources/Info.plist'], { encoding: 'utf8' }).trim()
+  const minimum = execFileSync('plutil', ['-extract', 'LSMinimumSystemVersion', 'raw', 'Resources/Info.plist'], { encoding: 'utf8' }).trim()
+  if (!/^\d+\.\d+(\.\d+)?$/.test(minimum)) throw new Error('Invalid minimum macOS version')
   const tags = git('tag', '--list', 'macos-v*', '--sort=-version:refname').split('\n').filter(t => /^macos-v\d+\.\d+\.\d+$/.test(t))
   const last = tags[0]
   const head = git('rev-parse', 'HEAD')
@@ -44,7 +46,7 @@ function run() {
   const version = existing?.slice(7) || (publish ? result.version : last?.slice(7) || initial)
   const outputs = {
     version, publish, build: Number(git('rev-list', '--count', 'HEAD')) + 2,
-    notes: Buffer.from(result.notes).toString('base64'),
+    notes: Buffer.from(result.notes + '\n\nAudio-Minimum-macOS: ' + (minimum.split('.').length === 2 ? minimum + '.0' : minimum)).toString('base64'),
   }
   for (const [key, value] of Object.entries(outputs)) appendFileSync(env.GITHUB_OUTPUT, key + '=' + value + '\n')
 }
