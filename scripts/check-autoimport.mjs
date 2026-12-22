@@ -6,13 +6,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const ROOTS = ['server', 'src']
+const ROOTS = ['apps/server', 'apps/web/src', 'packages/contracts']
 const bad = []
 
 // Что подставляет автоимпорт: экспорты server/utils, composables use*, API Vue/Nuxt
 const AUTO = new Set(['ref', 'computed', 'reactive', 'readonly', 'watch', 'shallowRef', 'toRef', 'unref', 'nextTick', 'navigateTo', 'createError', 'schema'])
-for (const name of readdirSync('server/utils')) {
-  const src = readFileSync(join('server/utils', name), 'utf8')
+for (const name of readdirSync('apps/server/utils')) {
+  const src = readFileSync(join('apps/server/utils', name), 'utf8')
   for (const m of src.matchAll(/^export (?:const|let|function|async function|class) ([A-Za-z_$][\w$]*)/gm)) AUTO.add(m[1])
 }
 const isAuto = n => AUTO.has(n) || /^use[A-Z]/.test(n)

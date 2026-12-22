@@ -1,0 +1,118 @@
+name: Build macOS
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GitHub Release (main only)
+        type: boolean
+        default: false
+      bump:
+        description: Version bump after the first release
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+  push:
+    paths:
+      - 'apps/macos/**'
+      - '.github/workflows/build-macos.yml'
+  pull_request:
+    paths:
+      - 'apps/macos/**'
+      - '.github/workflows/build-macos.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audio-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/macos
+        shell: bash
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      notes: ${{ steps.plan.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test media bridge and versioning
+        run: |
+          node Tests/media-bridge.mjs
+          node Tests/release.mjs
+      - name: Plan release
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          PUBLISH: ${{ inputs.publish }}
+          BUMP: ${{ inputs.bump }}
+        run: node scripts/release.mjs
+      - name: Build and verify ad-hoc signature
+        env:
+          AUDIO_VERSION: ${{ steps.plan.outputs.version }}
+          AUDIO_BUILD: ${{ steps.plan.outputs.build }}
+        run: |
+          ./build.sh
+          codesign --verify --strict --verbose=2 dist/Audio.app
+          test "$(lipo -archs dist/Audio.app/Contents/MacOS/Audio)" = arm64
+          plist=dist/Audio.app/Contents/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$AUDIO_VERSION"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "$AUDIO_BUILD"
+      - name: Create disk image
+        run: |
+          stage=$(mktemp -d "$RUNNER_TEMP/audio.XXXXXX")
+          ditto dist/Audio.app "$stage/Audio.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname Audio -srcfolder "$stage" -format UDZO dist/Audio-arm64.dmg
+          hdiutil verify dist/Audio-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Audio-macOS-arm64
+          path: apps/macos/dist/Audio-arm64.dmg
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) &&
+      needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Audio-macOS-arm64
+      - name: Publish verified DMG at the exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NOTES: ${{ needs.build.outputs.notes }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="macos-v$VERSION"
+          printf '%s' "$NOTES" | base64 --decode > notes.md
+          test -s Audio-arm64.dmg
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "Tag already exists, refusing to overwrite $tag"
+            exit 1
+          fi
+          gh release create "$tag" Audio-arm64.dmg --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Audio macOS $VERSION" --notes-file notes.md --latest=false

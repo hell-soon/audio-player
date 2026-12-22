@@ -25,3 +25,14 @@ logs
 
 # Локальная сборка под Vercel (NITRO_PRESET=vercel) и настройки Vercel CLI
 .vercel
+
+.checks/
+.output-api/
+.nuxt-api/
+.build/
+*.app/
+xcuserdata/
+*.mobileprovision
+
+.output-web/
+.nuxt-web/

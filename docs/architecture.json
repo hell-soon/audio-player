@@ -25,8 +25,8 @@
   "nodes": [
     {
       "id": "browser",
-      "label": "Браузер / PWA",
-      "sub": "TypeScript · Vue 3 · интерфейс и плеер",
+      "label": "Браузер, PWA, macOS и iOS",
+      "sub": "apps/web · единый плеер Vue в браузере и WebKit",
       "column": "clients",
       "kind": "client"
     },
@@ -61,7 +61,7 @@
     {
       "id": "audio-web",
       "label": "Audio",
-      "sub": "TypeScript · Nuxt 4 / Nitro · SSR и API",
+      "sub": "apps/web (SSR) + apps/server (Nitro) · packages/contracts",
       "column": "services",
       "kind": "service"
     },
